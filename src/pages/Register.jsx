@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import Icon from '../components/common/Icon';
 import { SECTORS } from '../services/utils';
@@ -25,29 +25,64 @@ const Register = () => {
     funding: 200000,
     registered: 'No',
     ppt: '',
-    udyam: ''
+    udyam: '',
+    password: '',
+    confirmPassword: ''
   });
 
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const handleHash = () => {
+      if (window.location.hash.includes('register')) {
+        setSuccessInfo(null);
+      }
+    };
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
 
   const handleChange = (e) => {
     const { id, value } = e.target;
     setFormData(prev => ({ ...prev, [id]: value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    const res = register(formData);
-    if (!res.success) {
-      setError(res.error);
-    } else {
-      setSuccessInfo(res);
+    const clean = (formData.phone || '').replace(/\D/g, '').slice(-10);
+    if (!clean || clean.length < 10) {
+      setError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (formData.password && formData.password.length < 6) {
+      setError('Please create a password with at least 6 characters.');
+      return;
+    }
+    if (formData.password && formData.password !== formData.confirmPassword) {
+      setError('Passwords do not match. Please re-enter.');
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const res = await register(formData);
+      if (!res.success) {
+        setError(res.error);
+      } else {
+        setSuccessInfo(res);
+      }
+    } catch (err) {
+      setError(err?.message || 'Registration failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
-
   return (
     <div style={{ minHeight: '100vh', background: 'var(--slate-50)', padding: '40px 20px' }}>
       <div style={{ maxWidth: '720px', margin: '0 auto' }}>
@@ -67,18 +102,22 @@ const Register = () => {
               <Icon name="check" size={24} />
             </div>
             <h3 style={{ fontSize: '20px', marginBottom: '8px' }}>Registration Successful!</h3>
-            <p style={{ fontSize: '14px', color: 'var(--slate-600)', marginBottom: '16px' }}>
+            <p style={{ fontSize: '14px', color: 'var(--slate-600)', marginBottom: '12px' }}>
               Your Grant Application ID has been created: <strong style={{ color: 'var(--cyan-700)', fontFamily: 'var(--font-mono)' }}>{successInfo.appId}</strong>
             </p>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 12px', background: 'rgba(16, 185, 129, 0.1)', color: '#059669', borderRadius: '999px', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
+              Saved Live in Supabase Database
+            </div>
             <p style={{ fontSize: '13px', color: 'var(--slate-500)', marginBottom: '24px' }}>
-              You can now sign in immediately using just your mobile number: <strong>{successInfo.phone}</strong> (no password required).
+              You can now sign in using your mobile number: <strong>{successInfo.phone}</strong> and your password.
             </p>
-            <button className="btn btn-primary" onClick={() => navigate('login')}>
+            <button className="btn btn-primary" onClick={() => { setSuccessInfo(null); navigate('login'); }}>
               Go to Sign In
             </button>
           </div>
         ) : (
-          <form className="card" style={{ padding: '28px' }} onSubmit={handleSubmit}>
+          <form noValidate className="card" style={{ padding: '28px' }} onSubmit={handleSubmit}>
             {error && (
               <div className="callout callout-danger" style={{ marginBottom: '20px' }}>
                 <Icon name="warn" />
@@ -102,6 +141,14 @@ const Register = () => {
               <div className="form-field">
                 <label>Email Address</label>
                 <input id="email" type="email" placeholder="e.g. student@annauniv.edu" value={formData.email} onChange={handleChange} />
+              </div>
+              <div className="form-field">
+                <label>Create Password <span className="req">*</span></label>
+                <input id="password" type="password" placeholder="At least 6 characters" value={formData.password} onChange={handleChange} required minLength={6} />
+              </div>
+              <div className="form-field">
+                <label>Confirm Password <span className="req">*</span></label>
+                <input id="confirmPassword" type="password" placeholder="Re-enter password" value={formData.confirmPassword} onChange={handleChange} required minLength={6} />
               </div>
             </div>
 
@@ -154,8 +201,8 @@ const Register = () => {
             </div>
 
             <div style={{ display: 'flex', gap: '12px' }}>
-              <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                <Icon name="check" /> Create My Account
+              <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={isSubmitting}>
+                <Icon name="check" /> {isSubmitting ? 'Registering & Saving to Supabase...' : 'Create My Account'}
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => navigate('login')}>
                 Back to Sign In

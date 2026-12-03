@@ -23,11 +23,13 @@ import DocumentsView from './pages/Admin/DocumentsView';
 import ReportsView from './pages/Admin/ReportsView';
 import SettingsView from './pages/Admin/SettingsView';
 import ReviewerView from './pages/Admin/ReviewerView';
+import MilestonesView from './pages/Admin/MilestonesView';
 
 // Student Pages
 import MyDashboard from './pages/Student/MyDashboard';
 import MyDetails from './pages/Student/MyDetails';
 import MyTeam from './pages/Student/MyTeam';
+import MyMilestones from './pages/Student/MyMilestones';
 import MyDocuments from './pages/Student/MyDocuments';
 import MyGrant from './pages/Student/MyGrant';
 import MyNotifications from './pages/Student/MyNotifications';
@@ -61,6 +63,7 @@ const App = () => {
       case 'applications': return <ApplicationsList />;
       case 'evaluations': return <EvaluationsView />;
       case 'reviewers': return <ReviewerView />;
+      case 'milestones': return <MilestonesView />;
       case 'edi': return <GrantReviewView />;
       case 'grants': return <GrantsDisbursement />;
       case 'analytics': return <AnalyticsView />;
@@ -76,6 +79,7 @@ const App = () => {
       case 'myDashboard': return <MyDashboard />;
       case 'myApplication': return <MyDetails />;
       case 'myTeam': return <MyTeam />;
+      case 'myMilestones': return <MyDashboard />;
       case 'myDocuments': return <MyDocuments />;
       case 'myGrant': return <MyGrant />;
       case 'myNotifications': return <MyNotifications />;

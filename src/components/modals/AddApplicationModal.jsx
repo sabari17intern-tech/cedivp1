@@ -29,10 +29,23 @@ const AddApplicationModal = () => {
       return;
     }
 
-    const appSeq = db.applications.length + 1;
+    const maxSeq = (db.applications || []).reduce((max, a) => {
+      const match = (a.applicationId || '').match(/-(\d+)$/);
+      const num = match ? parseInt(match[1], 10) : 0;
+      return (!isNaN(num) && num < 5000 && num > max) ? num : max;
+    }, (db.applications || []).length);
+    const appSeq = Math.max(maxSeq + 1, (db.applications || []).length + 1);
     const appId = 'GRT-' + (batch || '2026-27').replace(/\//g, '-') + '-' + pad(appSeq, 3);
-    const memId = 'MEM-' + pad(db.members.length + 1, 3);
+
+    const maxMemSeq = (db.members || []).reduce((max, m) => {
+      const match = (m.memberId || '').match(/MEM-(\d+)$/);
+      const num = match ? parseInt(match[1], 10) : 0;
+      return (!isNaN(num) && num > max) ? num : max;
+    }, (db.members || []).length);
+    const memSeq = Math.max(maxMemSeq + 1, (db.members || []).length + 1);
+    const memId = 'MEM-' + pad(memSeq, 3);
     const now = todayISO();
+    const nowIso = new Date().toISOString();
 
     const newMember = {
       memberId: memId,
@@ -55,9 +68,10 @@ const AddApplicationModal = () => {
       batch: batch,
       fundingRequested: Number(funding) || 0,
       description: desc.trim(),
-      stage: stage,
+      stage: stage || 'registration',
       status: 'pending',
       createdDate: now,
+      createdAt: nowIso,
       lastUpdated: now,
       bootcamp: { attended: stage !== 'registration', date: now, remarks: 'Created by Admin' },
       data: { consentLetter: false, fundingTemplate: false, msmeRegistered: false, msmeNumber: '', status: 'pending', submittedDate: '' },
@@ -79,7 +93,7 @@ const AddApplicationModal = () => {
 
     const newUser = {
       username: cleanPhone,
-      password: cleanPhone.slice(-4) + 'ivp',
+      password: cleanPhone.slice(-3) + '@ced',
       name: name.trim(),
       role: 'applicant',
       linkedApplicationId: appId
@@ -87,10 +101,10 @@ const AddApplicationModal = () => {
 
     updateDb({
       ...db,
-      members: [...db.members, newMember],
-      applications: [...db.applications, newApp],
-      users: [...db.users, newUser]
-    });
+      members: [newMember, ...(db.members || [])],
+      applications: [newApp, ...(db.applications || [])],
+      users: [newUser, ...(db.users || [])]
+    }, { syncApp: newApp, isNewApp: true, immediate: true });
 
     showToast(`Created Application ${appId} for ${name}`, 'success');
     closeModal();

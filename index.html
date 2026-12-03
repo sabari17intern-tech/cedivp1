@@ -12,9 +12,81 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* Suppress Netlify floating badges and collaboration drawer to prevent layout disruption */
+    #nl-badge-frame,
+    #nl-hud-frame,
+    iframe[id*="nl-"],
+    iframe[title*="Netlify" i],
+    iframe[title*="Powered by Netlify" i],
+    iframe[src*="app.netlify.com"],
+    iframe[src*="netlify.com"],
+    netlify-drawer,
+    div[id*="netlify"],
+    .netlify-badge {
+      display: none !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      width: 0 !important;
+      height: 0 !important;
+      z-index: -9999 !important;
+      position: absolute !important;
+      left: -9999px !important;
+      top: -9999px !important;
+    }
+
+    /* Keep WhatsApp Support Button Always on Top */
+    .whatsapp-float-btn {
+      position: fixed !important;
+      bottom: 24px !important;
+      right: 24px !important;
+      z-index: 2147483647 !important;
+    }
+  </style>
 </head>
 <body>
   <div id="root"></div>
+  <script>
+    /* Clean up any injected Netlify badge/drawer elements automatically */
+    (function () {
+      function cleanNetlifyOverlays() {
+        var targets = document.querySelectorAll(
+          '#nl-badge-frame, #nl-hud-frame, iframe[id*="nl-"], iframe[title*="Netlify" i], iframe[title*="Powered by Netlify" i], iframe[src*="netlify"], netlify-drawer, div[id*="netlify"], .netlify-badge'
+        );
+        for (var i = 0; i < targets.length; i++) {
+          try {
+            targets[i].remove();
+          } catch (e) {
+            targets[i].style.setProperty('display', 'none', 'important');
+            targets[i].style.setProperty('visibility', 'hidden', 'important');
+            targets[i].style.setProperty('left', '-9999px', 'important');
+          }
+        }
+
+        // Also suppress any floating container hosting Netlify badge
+        var links = document.querySelectorAll('a[href*="netlify.com"]');
+        for (var j = 0; j < links.length; j++) {
+          var a = links[j];
+          var parent = a.parentElement;
+          if (parent && parent !== document.body && parent !== document.getElementById('root')) {
+            var rect = parent.getBoundingClientRect();
+            if (rect.bottom > window.innerHeight - 100 && rect.right > window.innerWidth - 300) {
+              parent.style.setProperty('display', 'none', 'important');
+            }
+          }
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', cleanNetlifyOverlays);
+      } else {
+        cleanNetlifyOverlays();
+      }
+      var observer = new MutationObserver(cleanNetlifyOverlays);
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    })();
+  </script>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

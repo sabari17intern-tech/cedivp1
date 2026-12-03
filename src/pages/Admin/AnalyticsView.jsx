@@ -123,7 +123,7 @@ const AnalyticsView = () => {
       </div>
 
       {/* Detailed Tables */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '20px', marginBottom: '20px' }}>
+      <div className="analytics-grid-2col">
         <div className="card" style={{ padding: '20px' }}>
           <h3 style={{ fontSize: '16px', marginBottom: '14px' }}>Demographic Breakdown</h3>
           <table className="data-table">

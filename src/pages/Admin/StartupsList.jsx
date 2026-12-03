@@ -11,6 +11,14 @@ const StartupsList = () => {
 
   const applications = db.applications || [];
 
+  const usersByApp = new Map();
+  (db.users || []).forEach(u => {
+    if (u.linkedApplicationId) {
+      if (!usersByApp.has(u.linkedApplicationId)) usersByApp.set(u.linkedApplicationId, []);
+      usersByApp.get(u.linkedApplicationId).push(u);
+    }
+  });
+
   // Summary Metrics
   const totalSanctioned = applications.reduce((sum, a) => sum + ((a.grant && a.grant.approvedAmount) || 0), 0);
   const sanctionedCount = applications.filter(a => a.grant && a.grant.approvedAmount > 0).length;
@@ -22,13 +30,21 @@ const StartupsList = () => {
 
     if (!search.trim()) return true;
     const q = search.toLowerCase();
-    return (
+    const matchApp = (
       (a.ideaName && a.ideaName.toLowerCase().includes(q)) ||
       (a.applicantName && a.applicantName.toLowerCase().includes(q)) ||
       (a.sector && a.sector.toLowerCase().includes(q)) ||
       (a.phone && a.phone.includes(q)) ||
       (a.applicationId && a.applicationId.toLowerCase().includes(q)) ||
       getAppYear(a).includes(q)
+    );
+    if (matchApp) return true;
+
+    const linkedUsers = usersByApp.get(a.applicationId) || [];
+    return linkedUsers.some(u =>
+      (u.name && u.name.toLowerCase().includes(q)) ||
+      (u.username && u.username.includes(q)) ||
+      (u.phone && u.phone.includes(q))
     );
   });
 

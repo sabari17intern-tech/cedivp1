@@ -1,28 +1,201 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
-import { fmtDate, stageLabel, getAppYear } from '../../services/utils';
+import { fmtDate, stageLabel, getAppYear, STAGES, cleanAppId, todayISO } from '../../services/utils';
 import { exportApplicationsExcel } from '../../services/excelService';
 
 const ApplicationsList = () => {
   const { db, openDrawer, openModal, trashApplications, navigate } = useAuth();
+  const [viewMode, setViewMode] = useState('applications'); // 'applications' | 'students'
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const [yearFilter, setYearFilter] = useState('all');
   const [selected, setSelected] = useState(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const apps = db.applications || [];
+  // Index student users and members by linked application
+  const usersByApp = React.useMemo(() => {
+    const map = new Map();
+    (db.users || []).forEach(u => {
+      if (u.linkedApplicationId) {
+        if (!map.has(u.linkedApplicationId)) map.set(u.linkedApplicationId, []);
+        map.get(u.linkedApplicationId).push(u);
+      }
+    });
+    return map;
+  }, [db.users]);
+
+  const membersByApp = React.useMemo(() => {
+    const map = new Map();
+    (db.members || []).forEach(m => {
+      if (m.memberId) {
+        const app = (db.applications || []).find(a =>
+          a.memberId === m.memberId ||
+          (a.phone && m.phone && a.phone.replace(/\D/g, '').slice(-10) === m.phone.replace(/\D/g, '').slice(-10))
+        );
+        if (app) {
+          if (!map.has(app.applicationId)) map.set(app.applicationId, []);
+          map.get(app.applicationId).push(m);
+        }
+      }
+    });
+    return map;
+  }, [db.members, db.applications]);
+
+  // Consolidated list of all registered students (primary, co-founders, and registered users)
+  const allStudentsList = React.useMemo(() => {
+    const studentMap = new Map();
+    const appMap = new Map((db.applications || []).map(a => [a.applicationId, a]));
+
+    // 1. Applications (primary applicants)
+    (db.applications || []).forEach(a => {
+      const cleanPhone = (a.phone || '').replace(/\D/g, '').slice(-10);
+      const key = cleanPhone || a.applicationId;
+      if (key) {
+        studentMap.set(key, {
+          name: a.applicantName || 'Student',
+          phone: a.phone || '',
+          email: a.email || '',
+          college: a.college || '',
+          role: 'Primary Applicant',
+          applicationId: a.applicationId,
+          stage: a.stage || 'registration',
+          status: a.status || 'pending',
+          batch: a.batch || '2026-27',
+          createdDate: a.createdDate
+        });
+      }
+    });
+
+    // 2. Users (registered accounts, co-founders, team members)
+    (db.users || []).forEach(u => {
+      if (u.role === 'admin' || u.username === 'admin') return;
+      const cleanPhone = String(u.username || u.phone || '').replace(/\D/g, '').slice(-10);
+      const key = cleanPhone || u.username;
+      const linkedApp = u.linkedApplicationId ? appMap.get(u.linkedApplicationId) : null;
+      const existing = studentMap.get(key);
+
+      if (existing) {
+        if (u.name && (!existing.name || existing.name.startsWith('Student ('))) {
+          existing.name = u.name;
+        }
+        if (u.email && !existing.email) existing.email = u.email;
+      } else {
+        studentMap.set(key, {
+          name: u.name || 'Student Founder',
+          phone: cleanPhone || u.phone || u.username,
+          email: u.email || linkedApp?.email || '',
+          college: linkedApp?.college || '',
+          role: u.linkedApplicationId ? 'Team Co-Founder' : 'Registered Student',
+          applicationId: u.linkedApplicationId || '',
+          stage: linkedApp?.stage || 'registration',
+          status: linkedApp?.status || 'registered',
+          batch: linkedApp?.batch || '2026-27',
+          createdDate: linkedApp?.createdDate || todayISO()
+        });
+      }
+    });
+
+    // 3. Members
+    (db.members || []).forEach(m => {
+      const cleanPhone = (m.phone || '').replace(/\D/g, '').slice(-10);
+      const key = cleanPhone || m.memberId;
+      if (key && !studentMap.has(key)) {
+        const linkedApp = (db.applications || []).find(a => a.memberId === m.memberId);
+        studentMap.set(key, {
+          name: m.fullName || 'Team Member',
+          phone: m.phone || '',
+          email: m.email || '',
+          college: m.college || '',
+          role: 'Team Member',
+          applicationId: linkedApp?.applicationId || '',
+          stage: linkedApp?.stage || 'registration',
+          status: linkedApp?.status || 'registered',
+          batch: linkedApp?.batch || '2026-27',
+          createdDate: linkedApp?.createdDate || todayISO()
+        });
+      }
+    });
+
+    return Array.from(studentMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [db.applications, db.users, db.members]);
+
+  const getAppSeq = (id) => {
+    const match = String(id || '').match(/-(\d+)$/);
+    const num = match ? parseInt(match[1], 10) : 0;
+    return (!isNaN(num) && num < 5000) ? num : 0;
+  };
+
+  const getAppTime = (app) => {
+    if (app.createdAt) {
+      const t = new Date(app.createdAt).getTime();
+      if (!isNaN(t)) return t;
+    }
+    if (app.createdDate) {
+      const t = new Date(app.createdDate).getTime();
+      if (!isNaN(t)) return t;
+    }
+    if (app.lastUpdated) {
+      const t = new Date(app.lastUpdated).getTime();
+      if (!isNaN(t)) return t;
+    }
+    return 0;
+  };
+
+  const apps = [...(db.applications || [])].sort((a, b) => {
+    const seqB = getAppSeq(b.applicationId);
+    const seqA = getAppSeq(a.applicationId);
+    if (seqB > 0 && seqA > 0 && seqB !== seqA) return seqB - seqA;
+    const tb = getAppTime(b);
+    const ta = getAppTime(a);
+    if (tb !== ta) return tb - ta;
+    return 0;
+  });
   const filtered = apps.filter(a => {
     if (stageFilter !== 'all' && a.stage !== stageFilter) return false;
     if (yearFilter !== 'all' && getAppYear(a) !== yearFilter && a.batch !== yearFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
-      return (
+      const matchPrimary = (
         (a.applicantName && a.applicantName.toLowerCase().includes(q)) ||
         (a.applicationId && a.applicationId.toLowerCase().includes(q)) ||
         (a.ideaName && a.ideaName.toLowerCase().includes(q)) ||
-        (a.phone && a.phone.includes(q))
+        (a.phone && a.phone.includes(q)) ||
+        (a.email && a.email.toLowerCase().includes(q)) ||
+        (a.college && a.college.toLowerCase().includes(q))
+      );
+      if (matchPrimary) return true;
+
+      // Also match if any linked student founder / team member matches!
+      const linkedUsers = usersByApp.get(a.applicationId) || [];
+      if (linkedUsers.some(u =>
+        (u.name && u.name.toLowerCase().includes(q)) ||
+        (u.username && u.username.includes(q)) ||
+        (u.phone && u.phone.includes(q))
+      )) return true;
+
+      const linkedMems = membersByApp.get(a.applicationId) || [];
+      if (linkedMems.some(m =>
+        (m.fullName && m.fullName.toLowerCase().includes(q)) ||
+        (m.phone && m.phone.includes(q))
+      )) return true;
+
+      return false;
+    }
+    return true;
+  });
+
+  const filteredStudents = allStudentsList.filter(s => {
+    if (stageFilter !== 'all' && s.stage !== stageFilter) return false;
+    if (yearFilter !== 'all' && !s.batch?.includes(yearFilter)) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      return (
+        (s.name && s.name.toLowerCase().includes(q)) ||
+        (s.phone && s.phone.includes(q)) ||
+        (s.email && s.email.toLowerCase().includes(q)) ||
+        (s.applicationId && s.applicationId.toLowerCase().includes(q)) ||
+        (s.college && s.college.toLowerCase().includes(q))
       );
     }
     return true;
@@ -97,6 +270,28 @@ const ApplicationsList = () => {
             </button>
           )}
         </div>
+      </div>
+
+      {/* ── View Switcher: Grant Applications vs All Registered Students ── */}
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '18px' }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${viewMode === 'applications' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => { setViewMode('applications'); setSelected(new Set()); }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+        >
+          <Icon name="applications" size={14} />
+          Grant Applications ({apps.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${viewMode === 'students' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => { setViewMode('students'); setSelected(new Set()); }}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+        >
+          <Icon name="members" size={14} />
+          All Registered Students ({allStudentsList.length})
+        </button>
       </div>
 
       {/* ── Bulk-action bar (slides in when selection > 0) ── */}
@@ -188,13 +383,9 @@ const ApplicationsList = () => {
 
           <select className="tbl-filter" value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
             <option value="all">All Stages</option>
-            <option value="registration">Registration</option>
-            <option value="bootcamp">Bootcamp</option>
-            <option value="ced_evaluation">CED Evaluation</option>
-            <option value="data_collection">Data Collection</option>
-            <option value="ced_final">CED Final Evaluation</option>
-            <option value="edi_evaluation">Grant Review</option>
-            <option value="approval">Grant Approval</option>
+            {STAGES.map(s => (
+              <option key={s.key} value={s.key}>{s.label}</option>
+            ))}
           </select>
         </div>
 
@@ -227,6 +418,7 @@ const ApplicationsList = () => {
         )}
 
         <div className="tbl-scroll">
+          {viewMode === 'applications' ? (
           <table className="data-table">
             <thead>
               <tr>
@@ -273,13 +465,26 @@ const ApplicationsList = () => {
                           style={{ cursor: 'pointer', width: '15px', height: '15px', accentColor: 'var(--cyan-600)' }}
                         />
                       </td>
-                      <td className="cell-id">{a.applicationId}</td>
+                      <td className="cell-id">{cleanAppId(a.applicationId)}</td>
                       <td>
                         <span className={`badge ${yr === '2026' ? 'badge-info' : yr === '2025' ? 'badge-warning' : 'badge-neutral'}`}>
                           {yr} ({a.batch || yr})
                         </span>
                       </td>
-                      <td className="cell-strong">{a.applicantName}</td>
+                      <td className="cell-strong">
+                        <div>{a.applicantName}</div>
+                        {(() => {
+                          const linked = (usersByApp.get(a.applicationId) || []).filter(u => u.name && u.name !== a.applicantName);
+                          if (linked.length > 0) {
+                            return (
+                              <div style={{ fontSize: '11px', color: 'var(--cyan-700)', fontWeight: 500, marginTop: '2px' }}>
+                                Team: {linked.map(u => u.name).join(', ')}
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </td>
                       <td>{a.phone}</td>
                       <td>{a.ideaName || '—'}</td>
                       <td><span className="badge badge-info">{stageLabel(a.stage)}</span></td>
@@ -316,6 +521,77 @@ const ApplicationsList = () => {
               )}
             </tbody>
           </table>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Student Name</th>
+                  <th>Mobile / Username</th>
+                  <th>Role / Category</th>
+                  <th>College / Institution</th>
+                  <th>Linked Grant ID</th>
+                  <th>Stage</th>
+                  <th>Batch</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredStudents.length > 0 ? (
+                  filteredStudents.map((s, idx) => (
+                    <tr key={s.phone || s.applicationId || idx}>
+                      <td className="cell-strong">
+                        <div>{s.name}</div>
+                        {s.email && <div style={{ fontSize: '11px', color: 'var(--slate-500)', fontWeight: 400 }}>{s.email}</div>}
+                      </td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>{s.phone}</td>
+                      <td>
+                        <span className={`badge ${s.role === 'Primary Applicant' ? 'badge-info' : s.role === 'Team Co-Founder' ? 'badge-warning' : 'badge-neutral'}`}>
+                          {s.role}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '12.5px', color: 'var(--slate-600)' }}>{s.college || '—'}</td>
+                      <td className="cell-id">
+                        {s.applicationId ? (
+                          <span
+                            style={{ color: 'var(--cyan-700)', cursor: 'pointer', fontWeight: 700 }}
+                            onClick={() => openDrawer(s.applicationId)}
+                            title="Click to view full application details"
+                          >
+                            {cleanAppId(s.applicationId)}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--slate-400)' }}>Standalone Account</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="badge badge-info">{stageLabel(s.stage)}</span>
+                      </td>
+                      <td>
+                        <span className="badge badge-neutral">{s.batch}</span>
+                      </td>
+                      <td>
+                        {s.applicationId ? (
+                          <button className="btn btn-secondary btn-sm" onClick={() => openDrawer(s.applicationId)}>
+                            <Icon name="eye" /> View
+                          </button>
+                        ) : (
+                          <button className="btn btn-primary btn-sm" onClick={() => openModal('addApp')}>
+                            <Icon name="plus" /> Assign App
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan="8" className="table-empty">
+                      No registered students found matching your filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
     </div>

@@ -69,8 +69,9 @@ const Topbar = ({ onToggleSidebar }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const initials = currentUser.name
-    ? currentUser.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
+  const effectiveName = (!isAdmin && userApp?.applicantName) ? userApp.applicantName : (currentUser.name || 'User');
+  const initials = effectiveName
+    ? effectiveName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase()
     : 'U';
 
   const handleNotificationClick = (n) => {
@@ -86,14 +87,15 @@ const Topbar = ({ onToggleSidebar }) => {
   return (
     <header id="topbar">
       <button id="menuToggle" onClick={onToggleSidebar} aria-label="Toggle Menu">
-        <Icon name="workflow" size={22} />
+        <Icon name="menu" size={22} />
       </button>
 
       <div className="topbar-search" ref={searchRef}>
         <Icon name="search" />
         <input
           type="text"
-          placeholder="Search Grant ID, name, phone, idea, team..."
+          className="topbar-search-input"
+          placeholder="Search Grant ID, name, phone, idea..."
           value={searchQuery}
           onChange={(e) => {
             setSearchQuery(e.target.value);
@@ -109,7 +111,11 @@ const Topbar = ({ onToggleSidebar }) => {
                   key={app.applicationId}
                   className="sr-item"
                   onClick={() => {
-                    openDrawer(app.applicationId);
+                    if (isAdmin) {
+                      openDrawer(app.applicationId);
+                    } else {
+                      navigate('myDashboard');
+                    }
                     setShowSearchResults(false);
                     setSearchQuery('');
                   }}
@@ -125,16 +131,16 @@ const Topbar = ({ onToggleSidebar }) => {
         )}
       </div>
 
-      <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {isAdmin && (
           <button
-            className="btn btn-primary btn-xs"
+            className="btn btn-primary btn-xs topbar-notice-btn"
             onClick={() => openModal('sendNotification')}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '6px 12px',
+              padding: '6px 10px',
               fontWeight: 700,
               fontSize: '12px',
               background: 'linear-gradient(135deg, var(--cyan-600), var(--navy-800))',
@@ -144,7 +150,7 @@ const Topbar = ({ onToggleSidebar }) => {
             title="Send notification or broadcast announcement to students"
           >
             <Icon name="megaphone" size={13} />
-            <span>Send Notice</span>
+            <span className="topbar-btn-text">Send Notice</span>
           </button>
         )}
 
@@ -159,7 +165,7 @@ const Topbar = ({ onToggleSidebar }) => {
           </button>
 
           {showNotifPanel && (
-            <div className="dropdown-panel" style={{ width: '340px' }}>
+            <div className="dropdown-panel notif-dropdown">
               <div className="dropdown-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h4 style={{ margin: 0 }}>Notifications ({unreadCount} unread)</h4>
                 {isAdmin ? (
@@ -228,7 +234,7 @@ const Topbar = ({ onToggleSidebar }) => {
           style={{ cursor: 'pointer' }}
         >
           <div className="avatar">{initials}</div>
-          <span style={{ fontSize: '13px', fontWeight: 600 }}>{currentUser.name.split(' ')[0]}</span>
+          <span className="topbar-username-text" style={{ fontSize: '13px', fontWeight: 600 }}>{effectiveName.split(' ')[0]}</span>
         </div>
       </div>
     </header>

@@ -39,9 +39,9 @@ const MyGrant = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
+      <div className="grant-phases-grid">
         <div className="card" style={{ padding: '18px' }}>
-          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Phase 1 Release (40%)</div>
+          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Milestone Phase 1 Release (40%)</div>
           <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px', color: 'var(--navy-900)' }}>{fmtMoney(app.grant.phase1?.amount || 0)}</div>
           <div style={{ marginTop: '8px' }}>
             <span className={`badge ${app.grant.phase1?.status === 'released' ? 'badge-success' : 'badge-warning'}`}>
@@ -51,7 +51,7 @@ const MyGrant = () => {
         </div>
 
         <div className="card" style={{ padding: '18px' }}>
-          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Phase 2 Release (40%)</div>
+          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Milestone Phase 2 Release (40%)</div>
           <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px', color: 'var(--navy-900)' }}>{fmtMoney(app.grant.phase2?.amount || 0)}</div>
           <div style={{ marginTop: '8px' }}>
             <span className={`badge ${app.grant.phase2?.status === 'released' ? 'badge-success' : 'badge-warning'}`}>
@@ -61,7 +61,7 @@ const MyGrant = () => {
         </div>
 
         <div className="card" style={{ padding: '18px' }}>
-          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Phase 3 Release (20%)</div>
+          <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700 }}>Milestone Phase 3 Release (20%)</div>
           <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px', color: 'var(--navy-900)' }}>{fmtMoney(app.grant.phase3?.amount || 0)}</div>
           <div style={{ marginTop: '8px' }}>
             <span className={`badge ${app.grant.phase3?.status === 'released' ? 'badge-success' : 'badge-warning'}`}>

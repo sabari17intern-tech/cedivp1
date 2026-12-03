@@ -1,15 +1,15 @@
 export const STAGES = [
   { key: 'registration', label: 'Registration', short: 'Register', pct: 6 },
-  { key: 'bootcamp', label: 'Bootcamp', short: 'Bootcamp', pct: 14 },
+  { key: 'bootcamp', label: 'Bootcamp', short: 'Bootcamp', pct: 15 },
   { key: 'ced_evaluation', label: 'CED Evaluation', short: 'CED Eval', pct: 30 },
-  { key: 'data_collection', label: 'Data Collection', short: 'Data', pct: 42 },
-  { key: 'ced_final', label: 'CED Final Evaluation', short: 'Final Eval', pct: 52 },
-  { key: 'edi_evaluation', label: 'Grant Review', short: 'Review', pct: 62 },
-  { key: 'approval', label: 'Grant Approval', short: 'Approval', pct: 74 },
-  { key: 'grant_phase1', label: 'Grant Phase 1', short: 'Phase 1', pct: 83 },
-  { key: 'grant_phase2', label: 'Grant Phase 2', short: 'Phase 2', pct: 91 },
-  { key: 'grant_phase3', label: 'Grant Phase 3', short: 'Phase 3', pct: 97 },
-  { key: 'completed', label: 'Completed', short: 'Done', pct: 100 },
+  { key: 'data_collection', label: 'Data Collection', short: 'Data', pct: 45 },
+  { key: 'ced_final', label: 'CED Final Evaluation', short: 'Final Eval', pct: 55 },
+  { key: 'edi_evaluation', label: 'Grant Review', short: 'Review', pct: 65 },
+  { key: 'approval', label: 'Voucher 1', short: 'Voucher 1', pct: 75 },
+  { key: 'grant_phase1', label: 'Milestone Phase 1', short: 'Milestone Phase 1', pct: 85 },
+  { key: 'grant_phase2', label: 'Milestone Phase 2', short: 'Milestone Phase 2', pct: 92 },
+  { key: 'grant_phase3', label: 'Milestone Phase 3', short: 'Milestone Phase 3', pct: 97 },
+  { key: 'completed', label: 'Voucher 2', short: 'Voucher 2', pct: 100 },
 ];
 
 export const STAGE_KEYS = STAGES.map(s => s.key);
@@ -59,6 +59,10 @@ export function fmtDate(dateStr) {
 
 export function getAppYear(app) {
   if (!app) return '2026';
+  if (app.applicationId) {
+    const m = String(app.applicationId).match(/GRT-(\d{4})/i);
+    if (m) return m[1];
+  }
   if (app.createdDate) {
     const yr = String(app.createdDate).slice(0, 4);
     if (/^\d{4}$/.test(yr)) return yr;
@@ -109,17 +113,35 @@ export function validPhone(v) {
 }
 
 export function stageIndex(key) {
-  const i = STAGE_KEYS.indexOf(key);
+  let k = key;
+  if (k === 'grant_review') k = 'edi_evaluation';
+  if (k === 'grant_approval') k = 'approval';
+  if (k === 'phase1') k = 'grant_phase1';
+  if (k === 'phase2') k = 'grant_phase2';
+  if (k === 'phase3') k = 'grant_phase3';
+  const i = STAGE_KEYS.indexOf(k);
   return i < 0 ? 0 : i;
 }
 
 export function stagePct(key) {
-  const s = STAGE_MAP[key];
+  let k = key;
+  if (k === 'grant_review') k = 'edi_evaluation';
+  if (k === 'grant_approval') k = 'approval';
+  if (k === 'phase1') k = 'grant_phase1';
+  if (k === 'phase2') k = 'grant_phase2';
+  if (k === 'phase3') k = 'grant_phase3';
+  const s = STAGE_MAP[k];
   return s ? s.pct : 0;
 }
 
 export function stageLabel(key) {
-  const s = STAGE_MAP[key];
+  let k = key;
+  if (k === 'grant_review') k = 'edi_evaluation';
+  if (k === 'grant_approval') k = 'approval';
+  if (k === 'phase1') k = 'grant_phase1';
+  if (k === 'phase2') k = 'grant_phase2';
+  if (k === 'phase3') k = 'grant_phase3';
+  const s = STAGE_MAP[k];
   return s ? s.label : 'Registration';
 }
 
@@ -127,4 +149,22 @@ export function waLink(phone, text) {
   const p = String(phone || '').replace(/\D/g, '');
   const full = p.length === 10 ? '91' + p : p;
   return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text || '');
+}
+
+
+export function cleanCollegeName(name) {
+  if (!name) return 'Institution / College';
+  return String(name).trim();
+}
+
+export function cleanAppId(id) {
+  if (!id) return '';
+  return String(id).replace(/^GRT-\d{4}-\d{2}-/i, '').replace(/^GRT-/i, '');
+}
+
+export function isSameCollege(c1, c2) {
+  if (!c1 || !c2) return false;
+  const s1 = String(c1).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const s2 = String(c2).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return s1.length > 2 && (s1 === s2 || s1.includes(s2) || s2.includes(s1));
 }

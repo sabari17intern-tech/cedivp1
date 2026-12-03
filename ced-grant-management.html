@@ -1049,11 +1049,11 @@ html{scroll-behavior:smooth;}
       <form id="loginFormEl" onsubmit="return false;">
         <div class="form-field">
           <label>Member ID / Phone Number</label>
-          <input type="text" id="loginUser" autocomplete="username" placeholder="e.g. 9443533618 or admin">
+          <input type="text" id="loginUser" autocomplete="username" placeholder="e.g. 9443533618">
         </div>
         <div class="form-field">
           <label>Password <span style="font-weight:normal;color:var(--slate-500);font-size:12px;">(Admin only &mdash; not needed for phone sign-in)</span></label>
-          <input type="password" id="loginPass" autocomplete="current-password" placeholder="admin123 (Admin only)">
+          <input type="password" id="loginPass" autocomplete="current-password">
         </div>
         <button class="btn btn-primary btn-block" id="loginSubmitBtn" type="submit" onclick="App.handleLogin()">Sign In</button>
       </form>
@@ -1343,8 +1343,8 @@ if(typeof window.requestAnimationFrame !== 'function'){
    mode (same as before): it still works, but only saves to this one
    browser and won't sync across devices.
    ================================================================ */
-App.SUPABASE_URL = 'https://atwxokzxgbzluqdwgvml.supabase.co';
-App.SUPABASE_ANON_KEY = 'sb_publishable_3shb08pQrYbqQtSJhgfTGQ_QeJ0oKP_';
+App.SUPABASE_URL = 'https://nzyjiqsumzbaofiabval.supabase.co';
+App.SUPABASE_ANON_KEY = 'sb_publishable_sWsNbDk7kvhorApwpMiaZw_gIM3s_aW';
 App.sb = null;
 try {
   if(App.SUPABASE_URL.indexOf('YOUR_') !== 0 && App.SUPABASE_ANON_KEY.indexOf('YOUR_') !== 0 && window.supabase){
@@ -2135,7 +2135,7 @@ App.handleLogin = function(){
   // 1. Admin login check
   if(u.toLowerCase() === 'admin'){
     if(!p || p !== 'admin123'){
-      errBox.textContent = 'Invalid admin password. Default is admin123.';
+      errBox.textContent = 'Invalid admin password.';
       errBox.style.display='block';
       return false;
     }
@@ -2181,32 +2181,9 @@ App.handleLogin = function(){
     App.saveDB();
   }
 
-  if(!user && cleanPhone && cleanPhone.length === 10){
-    const appSeq = (App.db.applications || []).length + 1;
-    const appId = 'GRT-2026-27-' + String(appSeq).padStart(3, '0');
-    user = {
-      username: cleanPhone,
-      name: 'Student (' + cleanPhone.slice(-4) + ')',
-      role: 'applicant',
-      linkedApplicationId: appId,
-      phone: cleanPhone
-    };
-    if(!App.db.users) App.db.users = [];
-    App.db.users.push(user);
-    if(!App.db.applications) App.db.applications = [];
-    App.db.applications.push({
-      applicationId: appId,
-      applicantName: user.name,
-      phone: cleanPhone,
-      stage: 'registration',
-      status: 'pending',
-      createdDate: todayISO()
-    });
-    App.saveDB();
-  }
-
+  // Do NOT auto-create dummy "Student (XXXX)" placeholder accounts
   if(!user){
-    errBox.textContent = 'Please enter a valid 10-digit mobile number.';
+    errBox.textContent = 'No registered applicant found with this mobile number. Please register with your full name.';
     errBox.style.display='block';
     return false;
   }
@@ -7839,7 +7816,7 @@ function openWhatsAppSupport(e) {
       text = `Hi, I need help with my Grant Application.\nName: ${app.applicantName}\nGrant ID: ${app.applicationId}\nIdea: ${app.ideaName}`;
     }
   }
-  window.open("https://wa.me/919884681132?text=" + encodeURIComponent(text), "_blank");
+  window.open("https://wa.me/919443533619?text=" + encodeURIComponent(text), "_blank");
 }
 </script>
 </body>

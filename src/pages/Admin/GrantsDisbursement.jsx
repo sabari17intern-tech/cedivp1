@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
-import { fmtMoney, fmtDate, todayISO } from '../../services/utils';
+import { fmtMoney, fmtDate, todayISO, cleanAppId } from '../../services/utils';
 
 const GrantsDisbursement = () => {
   const { db, updateDb, openModal, openDrawer, showToast } = useAuth();
@@ -72,9 +72,9 @@ const GrantsDisbursement = () => {
                 <th>Applicant Name</th>
                 <th>Sanction Letter No</th>
                 <th>Approved Amount</th>
-                <th>Phase 1 (40%)</th>
-                <th>Phase 2 (40%)</th>
-                <th>Phase 3 (20%)</th>
+                <th>Milestone Phase 1 (40%)</th>
+                <th>Milestone Phase 2 (40%)</th>
+                <th>Milestone Phase 3 (20%)</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -86,7 +86,7 @@ const GrantsDisbursement = () => {
                   const p3 = app.grant?.phase3 || { status: 'pending', amount: 0 };
                   return (
                     <tr key={app.applicationId}>
-                      <td className="cell-id">{app.applicationId}</td>
+                      <td className="cell-id">{cleanAppId(app.applicationId)}</td>
                       <td className="cell-strong">{app.applicantName}</td>
                       <td>{app.grant?.sanctionLetterNo || '—'}</td>
                       <td style={{ fontWeight: 700, color: 'var(--success)' }}>{fmtMoney(app.grant?.approvedAmount || 0)}</td>

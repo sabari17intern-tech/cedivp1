@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { stageLabel, validEmail, validPhone } from './utils.js';
+import { getRoundAttempts } from './dbStore.js';
 
 export function downloadTextFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime || 'text/plain' });
@@ -141,4 +142,76 @@ export function exportApplicationsExcel(applications, filename = 'ced-grant-appl
     LastUpdated: a.lastUpdated
   }));
   return exportRowsToExcel(filename, 'Applications', rows);
+}
+
+export function exportEvaluationsExcel(applications, filename = 'ced-student-evaluations-report.xlsx') {
+  if (!applications || !applications.length) return false;
+  const rows = applications.map(a => {
+    const r1 = a.rounds?.r1;
+    const r1Attempts = getRoundAttempts(r1);
+    const r1Latest = r1Attempts.length ? r1Attempts[r1Attempts.length - 1] : null;
+    const r1Marks = r1Latest?.marks || {};
+
+    const r2 = a.rounds?.r2;
+    const r2Attempts = getRoundAttempts(r2);
+    const r2Latest = r2Attempts.length ? r2Attempts[r2Attempts.length - 1] : null;
+    const r2Marks = r2Latest?.marks || {};
+
+    const r1Score = r1?.scoreOutOf10 !== undefined ? r1.scoreOutOf10 : (r1Latest?.scoreOutOf10 ?? '');
+    const r1Total = r1?.total !== undefined ? r1.total : (r1Latest?.total ?? '');
+    const r1Outcome = r1?.status || r1Latest?.outcome || (r1Score !== '' ? 'Evaluated' : 'Pending');
+
+    const r2Score = r2?.scoreOutOf10 !== undefined ? r2.scoreOutOf10 : (r2Latest?.scoreOutOf10 ?? '');
+    const r2Total = r2?.total !== undefined ? r2.total : (r2Latest?.total ?? '');
+    const r2Outcome = r2?.status || r2Latest?.outcome || (r2Score !== '' ? 'Evaluated' : 'Pending');
+
+    return {
+      "Grant ID": a.applicationId,
+      "Student Name": a.applicantName || '',
+      "Phone": a.phone || '',
+      "Email": a.email || '',
+      "College / Institution": a.college || '',
+      "Department": a.department || '',
+      "Year": a.year || '',
+      "Roll Number": a.rollNumber || '',
+      "Batch": a.batch || '',
+      "Idea / Startup Name": a.ideaName || '',
+      "Sector / Domain": a.sector || '',
+      "Pipeline Stage": stageLabel(a.stage),
+      "Application Status": (a.status || '').toUpperCase(),
+      "Funding Requested (INR)": a.fundingRequested || 0,
+      "Sanctioned Grant (INR)": a.grant?.approvedAmount || 0,
+      
+      // Round 1 Evaluation
+      "R1 Outcome": r1Outcome,
+      "R1 Score (/10)": r1Score,
+      "R1 Total Score (/100)": r1Total,
+      "R1 Attempts Count": r1Attempts.length,
+      "R1 Attempt History": r1Attempts.map(att => `Attempt #${att.attemptNumber}: ${att.scoreOutOf10}/10 (${att.date}) - ${att.outcome} [${att.remarks || ''}]`).join('; '),
+      "R1 Evaluator": r1?.by || r1Latest?.by || '',
+      "R1 Evaluation Date": r1?.date || r1Latest?.date || '',
+      "R1 Remarks / Feedback": r1?.remarks || r1Latest?.remarks || '',
+      "R1 Problem Significance (Max 20)": (r1Marks.p1a || 0) + (r1Marks.p1b || 0),
+      "R1 Innovation & Novelty (Max 20)": (r1Marks.p2a || 0) + (r1Marks.p2b || 0),
+      "R1 Technical Feasibility (Max 30)": r1Marks.p3a || 0,
+      "R1 Solution Concept (Max 20)": r1Marks.p4a || 0,
+      "R1 Pitch Clarity (Max 10)": r1Marks.p9a || 0,
+
+      // Round 2 Evaluation
+      "R2 Outcome": r2Outcome,
+      "R2 Score (/10)": r2Score,
+      "R2 Total Score (/100)": r2Total,
+      "R2 Attempts Count": r2Attempts.length,
+      "R2 Attempt History": r2Attempts.map(att => `Attempt #${att.attemptNumber}: ${att.scoreOutOf10}/10 (${att.date}) - ${att.outcome} [${att.remarks || ''}]`).join('; '),
+      "R2 Evaluator": r2?.by || r2Latest?.by || '',
+      "R2 Evaluation Date": r2?.date || r2Latest?.date || '',
+      "R2 Remarks / Feedback": r2?.remarks || r2Latest?.remarks || '',
+      "R2 Market Potential (Max 30)": (r2Marks.r2_p1a || 0) + (r2Marks.r2_p1b || 0),
+      "R2 Prototype Readiness (Max 20)": r2Marks.r2_p2a || 0,
+      "R2 Commercialisation (Max 30)": (r2Marks.r2_p3a || 0) + (r2Marks.r2_p3b || 0),
+      "R2 IP & Defensibility (Max 20)": (r2Marks.r2_p4a || 0) + (r2Marks.r2_p4b || 0)
+    };
+  });
+
+  return exportRowsToExcel(filename, 'Student Evaluations', rows);
 }

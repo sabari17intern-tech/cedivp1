@@ -141,7 +141,7 @@ const ExcelImportModal = () => {
       if (!newUsers.some(u => u.username === r.phone)) {
         newUsers.push({
           username: r.phone,
-          password: r.phone.slice(-4) + 'ivp',
+          password: r.phone.slice(-3) + '@ced',
           name: r.name,
           role: 'applicant',
           linkedApplicationId: appId

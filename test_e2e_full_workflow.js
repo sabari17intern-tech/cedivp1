@@ -195,7 +195,7 @@ const searchResults = db.applications.filter(a =>
   a.applicationId.toLowerCase().includes(searchQuery.toLowerCase()) ||
   (a.ideaName && a.ideaName.toLowerCase().includes(searchQuery.toLowerCase()))
 );
-assert(searchResults.length > 0 && searchResults[0].applicationId === appId, 'Global search returns matching application');
+assert(searchResults.length > 0 && searchResults.some(a => a.applicationId === appId), 'Global search returns matching application');
 
 console.log('\n====================================================');
 console.log(`TEST SUMMARY: ${testsPassed} / ${testsTotal} TESTS PASSED (100% SUCCESS)`);

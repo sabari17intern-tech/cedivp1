@@ -1,16 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
 import { SECTORS, todayISO } from '../../services/utils';
 import { DOCUMENT_SPECS, getDocLink } from '../Admin/DocumentsView';
 
+const isPlaceholderName = (val) => {
+  if (!val) return true;
+  const s = String(val).trim();
+  return /^Student\s*\(?\d*\)?$/i.test(s) || /^Student Founder$/i.test(s) || /^Student$/i.test(s);
+};
+
+const getCleanName = (val) => {
+  return isPlaceholderName(val) ? '' : String(val).trim();
+};
+
 const MyDetails = () => {
-  const { db, updateDb, currentUser, showToast } = useAuth();
+  const { db, updateDb, currentUser, setCurrentUser, showToast } = useAuth();
   const applications = db.applications || [];
 
   const app = applications.find(a => 
     (currentUser?.linkedApplicationId && a.applicationId === currentUser.linkedApplicationId) ||
     (a.phone && currentUser?.username && a.phone.replace(/\D/g, '').slice(-10) === currentUser.username.replace(/\D/g, '').slice(-10)) ||
+    (currentUser?.email && a.email && a.email.toLowerCase() === currentUser.email.toLowerCase()) ||
     (currentUser?.name && a.applicantName === currentUser.name)
   );
 
@@ -18,7 +29,7 @@ const MyDetails = () => {
 
   // Personal state
   const [personalData, setPersonalData] = useState({
-    name: app ? app.applicantName || '' : '',
+    name: app ? getCleanName(app.applicantName) : '',
     phone: app ? app.phone || '' : '',
     email: app ? app.email || '' : '',
     gender: app ? app.gender || '' : '',
@@ -53,15 +64,6 @@ const MyDetails = () => {
     panNumber: (app && app.registration && app.registration.panNumber) || ''
   });
 
-  // Bank state
-  const [bankData, setBankData] = useState({
-    accountName: app && app.bank ? app.bank.accountName || app.applicantName || '' : '',
-    accountNumber: app && app.bank ? app.bank.accountNumber || '' : '',
-    bankName: app && app.bank ? app.bank.bankName || '' : '',
-    ifscCode: app && app.bank ? app.bank.ifscCode || '' : '',
-    branch: app && app.bank ? app.bank.branch || '' : ''
-  });
-
   // Drive Links state
   const [docLinks, setDocLinks] = useState({
     pitchLink: app ? getDocLink(app, 'pitchLink') : '',
@@ -72,6 +74,48 @@ const MyDetails = () => {
     prototypeLink: app ? getDocLink(app, 'prototypeLink') : ''
   });
 
+  // Keep form states synchronized with latest database record
+  useEffect(() => {
+    if (!app) return;
+    setPersonalData({
+      name: getCleanName(app.applicantName),
+      phone: app.phone || '',
+      email: app.email || '',
+      gender: app.gender || '',
+      dob: app.dob || '',
+      caste: app.caste || '',
+      district: app.district || '',
+      address: app.address || ''
+    });
+    setAcademicData({
+      college: app.college || '',
+      dept: app.department || '',
+      year: app.year || '',
+      rollno: app.rollNumber || ''
+    });
+    setIdeaData({
+      ideaName: app.ideaName || '',
+      problemStatement: app.problemStatement || '',
+      proposedSolution: app.proposedSolution || '',
+      sector: app.sector || SECTORS[0],
+      fundingRequested: app.fundingRequested || 200000
+    });
+    setRegData({
+      startupRegistered: app.startupRegistered || 'No',
+      udyamNumber: (app.registration && app.registration.udyamNumber) || (app.data && app.data.msmeNumber) || '',
+      gstNumber: (app.registration && app.registration.gstNumber) || '',
+      panNumber: (app.registration && app.registration.panNumber) || ''
+    });
+    setDocLinks({
+      pitchLink: getDocLink(app, 'pitchLink') || '',
+      consentLetterLink: getDocLink(app, 'consentLetterLink') || '',
+      fundingTemplateLink: getDocLink(app, 'fundingTemplateLink') || '',
+      udyamCertLink: getDocLink(app, 'udyamCertLink') || '',
+      bankProofLink: getDocLink(app, 'bankProofLink') || '',
+      prototypeLink: getDocLink(app, 'prototypeLink') || ''
+    });
+  }, [app?.applicationId, app?.lastUpdated]);
+
   if (!app) {
     return (
       <div className="card" style={{ padding: '40px', textAlign: 'center' }}>
@@ -80,20 +124,23 @@ const MyDetails = () => {
     );
   }
 
-  // Update Application Helper
+  // Update Application Helper with immediate cloud sync
   const saveApplicationSection = (updatedFields, sectionName) => {
+    let savedApp = null;
+    const authorName = updatedFields.applicantName || app.applicantName || 'Student Founder';
+    const nowIso = new Date().toISOString();
     const updatedApps = db.applications.map(a => {
       if (a.applicationId === app.applicationId) {
-        return {
+        savedApp = {
           ...a,
           ...updatedFields,
-          lastUpdated: todayISO(),
+          lastUpdated: nowIso,
           history: [
             ...(a.history || []),
             {
               date: todayISO(),
               time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-              user: app.applicantName,
+              user: authorName,
               action: `Updated ${sectionName}`,
               from: '',
               to: 'Saved',
@@ -101,35 +148,99 @@ const MyDetails = () => {
             }
           ]
         };
+        return savedApp;
       }
       return a;
     });
 
+    // Also sync member if applicantName or phone changed
+    let updatedMembers = [...(db.members || [])];
+    if (updatedFields.applicantName || updatedFields.phone || updatedFields.email) {
+      const cleanPhone = (updatedFields.phone || app.phone || '').replace(/\D/g, '').slice(-10);
+      const mIdx = updatedMembers.findIndex(m => 
+        (app.memberId && m.memberId === app.memberId) || 
+        (cleanPhone && (m.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone)
+      );
+      if (mIdx >= 0) {
+        updatedMembers[mIdx] = {
+          ...updatedMembers[mIdx],
+          fullName: updatedFields.applicantName || updatedMembers[mIdx].fullName,
+          phone: cleanPhone || updatedMembers[mIdx].phone,
+          email: updatedFields.email || updatedMembers[mIdx].email
+        };
+      } else {
+        const newMemId = app.memberId || ('MEM-' + String((db.members || []).length + 1).padStart(3, '0'));
+        updatedMembers.push({
+          memberId: newMemId,
+          fullName: updatedFields.applicantName || app.applicantName || 'Student Founder',
+          phone: cleanPhone || app.phone || '',
+          email: updatedFields.email || app.email || '',
+          college: app.college || '',
+          joinedDate: todayISO(),
+          active: true
+        });
+        if (savedApp && !savedApp.memberId) {
+          savedApp.memberId = newMemId;
+        }
+      }
+    }
+
     // Also sync user if phone/name/email changed
     let updatedUsers = [...(db.users || [])];
-    if (updatedFields.phone || updatedFields.applicantName) {
-      const cleanPhone = (updatedFields.phone || app.phone).replace(/\D/g, '').slice(-10);
-      const uIdx = updatedUsers.findIndex(u => u.linkedApplicationId === app.applicationId || u.username === cleanPhone);
+    if (updatedFields.phone || updatedFields.applicantName || updatedFields.email) {
+      const cleanPhone = (updatedFields.phone || app.phone || '').replace(/\D/g, '').slice(-10);
+      const uIdx = updatedUsers.findIndex(u => 
+        (app.applicationId && u.linkedApplicationId === app.applicationId) || 
+        (cleanPhone && (u.username || '').replace(/\D/g, '').slice(-10) === cleanPhone)
+      );
       if (uIdx >= 0) {
         updatedUsers[uIdx] = {
           ...updatedUsers[uIdx],
           name: updatedFields.applicantName || updatedUsers[uIdx].name,
-          username: cleanPhone,
-          phone: cleanPhone,
-          password: cleanPhone.slice(-4) + 'ivp'
+          username: cleanPhone || updatedUsers[uIdx].username,
+          phone: cleanPhone || updatedUsers[uIdx].phone,
+          email: updatedFields.email || updatedUsers[uIdx].email || '',
+          password: cleanPhone ? cleanPhone.slice(-3) + '@ced' : updatedUsers[uIdx].password
         };
+      } else if (cleanPhone) {
+        updatedUsers.push({
+          username: cleanPhone,
+          password: cleanPhone.slice(-3) + '@ced',
+          name: updatedFields.applicantName || app.applicantName || 'Student Founder',
+          role: 'applicant',
+          linkedApplicationId: app.applicationId,
+          linkedMemberId: app.memberId || '',
+          phone: cleanPhone,
+          email: updatedFields.email || app.email || ''
+        });
       }
     }
 
-    updateDb({ ...db, applications: updatedApps, users: updatedUsers });
+    if (updatedFields.applicantName && currentUser && currentUser.role === 'applicant') {
+      const updatedCurr = { ...currentUser, name: updatedFields.applicantName };
+      setCurrentUser?.(updatedCurr);
+      try {
+        localStorage.setItem('ced_user_session', JSON.stringify(updatedCurr));
+      } catch (e) {}
+    }
+
+    updateDb(
+      { ...db, applications: updatedApps, members: updatedMembers, users: updatedUsers },
+      { syncApp: savedApp, immediate: true }
+    );
     showToast(`${sectionName} saved successfully!`, 'success');
   };
 
   const handleSavePersonal = (e) => {
     e.preventDefault();
+    const trimmedName = personalData.name.trim();
+    if (!trimmedName) {
+      showToast('Full name cannot be empty. Please enter your name.', 'danger');
+      return;
+    }
     const clean = personalData.phone.replace(/\D/g, '').slice(-10);
     saveApplicationSection({
-      applicantName: personalData.name.trim(),
+      applicantName: trimmedName,
       phone: clean || personalData.phone,
       email: personalData.email.trim(),
       gender: personalData.gender,
@@ -182,19 +293,6 @@ const MyDetails = () => {
     }, 'Registration & MSME Details');
   };
 
-  const handleSaveBank = (e) => {
-    e.preventDefault();
-    saveApplicationSection({
-      bank: {
-        accountName: bankData.accountName.trim(),
-        accountNumber: bankData.accountNumber.trim(),
-        bankName: bankData.bankName.trim(),
-        ifscCode: bankData.ifscCode.trim().toUpperCase(),
-        branch: bankData.branch.trim()
-      }
-    }, 'Bank Account Details');
-  };
-
   const handleSaveDriveLinks = (e) => {
     e.preventDefault();
     const curData = app.data || {};
@@ -245,8 +343,7 @@ const MyDetails = () => {
           { id: 'academic', label: '2. Academic Info', isMissing: !app.rollNumber },
           { id: 'idea', label: '3. Startup Innovation', isMissing: !app.problemStatement },
           { id: 'registration', label: '4. MSME & Registration', isMissing: false },
-          { id: 'bank', label: '5. Bank Account (DBT)', isMissing: !app.bank?.accountNumber },
-          { id: 'documents', label: '6. Document Drive Links', isMissing: !app.pitchLink }
+          { id: 'documents', label: '5. Document Drive Links', isMissing: !app.pitchLink }
         ].map(tab => (
           <button
             key={tab.id}
@@ -290,6 +387,7 @@ const MyDetails = () => {
             <div className="form-field span-2">
               <label>Full Name <span className="req">*</span></label>
               <input
+                id="studentFullName"
                 type="text"
                 required
                 value={personalData.name}
@@ -572,82 +670,7 @@ const MyDetails = () => {
         </form>
       )}
 
-      {/* ── TAB 5: BANK ACCOUNT (DBT) ── */}
-      {activeTab === 'bank' && (
-        <form className="card" style={{ padding: '24px', maxWidth: '720px', background: '#fff' }} onSubmit={handleSaveBank}>
-          <div style={{ marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>
-              Bank Account Details for Grant Disbursal
-            </h3>
-            <p style={{ fontSize: '12.5px', color: 'var(--slate-500)', margin: 0 }}>
-              Sanctioned grant funds (up to ₹3,00,000) are disbursed directly to this verified bank account.
-            </p>
-          </div>
-
-          <div className="form-grid" style={{ marginBottom: '18px' }}>
-            <div className="form-field span-2">
-              <label>Account Beneficiary Name (as per Bank Records) <span className="req">*</span></label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Gurusharan S or Startup Name"
-                value={bankData.accountName}
-                onChange={e => setBankData({ ...bankData, accountName: e.target.value })}
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Bank Account Number <span className="req">*</span></label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. 10293847561"
-                value={bankData.accountNumber}
-                onChange={e => setBankData({ ...bankData, accountNumber: e.target.value })}
-              />
-            </div>
-
-            <div className="form-field">
-              <label>IFSC Code <span className="req">*</span></label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. SBIN0000800"
-                value={bankData.ifscCode}
-                onChange={e => setBankData({ ...bankData, ifscCode: e.target.value.toUpperCase() })}
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Bank Name</label>
-              <input
-                type="text"
-                placeholder="e.g. State Bank of India"
-                value={bankData.bankName}
-                onChange={e => setBankData({ ...bankData, bankName: e.target.value })}
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Branch Name</label>
-              <input
-                type="text"
-                placeholder="e.g. Anna University Campus Branch"
-                value={bankData.branch}
-                onChange={e => setBankData({ ...bankData, branch: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-primary">
-              <Icon name="save" size={14} /> Save Bank Account Details
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* ── TAB 6: DOCUMENT DRIVE LINKS ── */}
+      {/* ── TAB 5: DOCUMENT DRIVE LINKS ── */}
       {activeTab === 'documents' && (
         <form className="card" style={{ padding: '24px', maxWidth: '720px', background: '#fff' }} onSubmit={handleSaveDriveLinks}>
           <div style={{ marginBottom: '16px' }}>

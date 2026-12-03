@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { pad, todayISO, DEFAULT_BATCHES, CURRENT_BATCH, STAGES, STAGE_MAP, STAGE_KEYS, stageIndex } from './utils.js';
-import initialData from './initialData.json';
+import initialData from './initialData.json' with { type: 'json' };
 
 export const DB_KEY = 'sharan_ivp_db_v6';
 export const DB_ROW_ID = 1;
@@ -66,6 +66,86 @@ export const ROUND2_CRITERIA = [
   },
 ];
 
+export const DEFAULT_CED_MILESTONE_TOPICS = [
+  {
+    id: 'MS-M01',
+    month: 1,
+    topic: 'Requirement Finalization',
+    description: 'Freeze requirements for all 7 modules; define KPIs and benchmarking.',
+    phaseKey: 'phase1'
+  },
+  {
+    id: 'MS-M02',
+    month: 2,
+    topic: 'Concept & Architecture',
+    description: 'System architecture diagrams, CAD concepts, block diagrams.',
+    phaseKey: 'phase1'
+  },
+  {
+    id: 'MS-M03',
+    month: 3,
+    topic: 'Procurement Phase',
+    description: 'Procurement of sensors, controllers, actuators, raw materials.',
+    phaseKey: 'phase1'
+  },
+  {
+    id: 'MS-M04',
+    month: 4,
+    topic: 'Mechanical Prototype V1',
+    description: 'Fabrication of drivetrain, towing structure, knuckle prototype.',
+    phaseKey: 'phase1'
+  },
+  {
+    id: 'MS-M05',
+    month: 5,
+    topic: 'Electronics Prototype V1',
+    description: 'LoRa, MPU module, rollover circuitry & firmware bench testing.',
+    phaseKey: 'phase2'
+  },
+  {
+    id: 'MS-M06',
+    month: 6,
+    topic: 'Vehicle Integration',
+    description: 'Integration of modules onto ATV; wiring & dashboard telemetry.',
+    phaseKey: 'phase2'
+  },
+  {
+    id: 'MS-M07',
+    month: 7,
+    topic: 'Adaptive Suspension Prototype',
+    description: 'Servo-stepper FOX shock control; terrain logic programming.',
+    phaseKey: 'phase2'
+  },
+  {
+    id: 'MS-M08',
+    month: 8,
+    topic: 'Field Testing',
+    description: 'Climb, towing, vibration & telemetry validation; failure reports.',
+    phaseKey: 'phase2'
+  },
+  {
+    id: 'MS-M09',
+    month: 9,
+    topic: 'Prototype V2 Release',
+    description: 'Redesigned structural components & refined electronics.',
+    phaseKey: 'phase3'
+  },
+  {
+    id: 'MS-M10',
+    month: 10,
+    topic: 'Pre-Commercial Validation',
+    description: 'Endurance & terrain validation.',
+    phaseKey: 'phase3'
+  },
+  {
+    id: 'MS-M11',
+    month: 11,
+    topic: 'Final Demonstration',
+    description: 'Licensing documentation, CAD/FEA pack, patent drafts.',
+    phaseKey: 'phase3'
+  }
+];
+
 export function emptyDB() {
   if (initialData && Array.isArray(initialData.applications) && initialData.applications.length > 0) {
     return repairDB(JSON.parse(JSON.stringify(initialData)));
@@ -85,7 +165,7 @@ export function emptyDB() {
       round: r.round,
       mode: r.mode,
       email: r.name.toLowerCase().replace(/\s+/g, '.') + '@ced.annauniv.edu',
-      phone: '9884681132',
+      phone: '9443533619',
       active: true,
       createdAt: todayISO()
     })),
@@ -95,6 +175,9 @@ export function emptyDB() {
       { msgId: 'MSG-001', title: 'Welcome to CED Grant', body: 'Welcome to the Centre for Entrepreneurship Development Grant Management Portal. Submit your application details to proceed.', createdBy: 'CED Admin', createdAt: Date.now() - 3 * 86400000, active: true }
     ],
     notifications: [],
+    emailLogins: [],
+    loginLogs: [],
+    milestoneTopics: DEFAULT_CED_MILESTONE_TOPICS.slice(),
     docSeq: 0,
     notifSeq: 0,
     slotSeq: 0,
@@ -128,13 +211,44 @@ export function repairDB(db) {
   if (!Array.isArray(db.users)) db.users = [];
   if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!Array.isArray(db.messages)) db.messages = [];
+  if (!Array.isArray(db.emailLogins)) db.emailLogins = [];
+  if (!Array.isArray(db.loginLogs)) db.loginLogs = [];
+  if (!Array.isArray(db.milestoneTopics) || db.milestoneTopics.length === 0) {
+    db.milestoneTopics = DEFAULT_CED_MILESTONE_TOPICS.slice();
+  }
 
   // Ensure admin user exists
   if (!db.users.some(u => u.username === 'admin')) {
     db.users.push({ username: 'admin', password: 'admin123', role: 'admin', name: 'CED Administrator', title: 'Programme Office, CED' });
   }
 
+  const memMap = new Map((db.members || []).map(m => [m.memberId, m]));
+
+  const isPlaceholder = (n) => !n || /^Student\s*\(?\d*\)?$/i.test(String(n).trim()) || /^Student Founder$/i.test(String(n).trim()) || /^Student$/i.test(String(n).trim());
+
   db.applications.forEach(a => {
+    // Restore known given names if saved with dummy "Student (XXXX)" placeholder
+    if (a.phone === '7845435583' && isPlaceholder(a.applicantName)) {
+      a.applicantName = 'Sriguru S A';
+      fixed++;
+    }
+    if (a.phone === '9789851511' && isPlaceholder(a.applicantName)) {
+      a.applicantName = 'Avni Kothari';
+      if (!a.ideaName || a.ideaName === 'Student Grant Proposal') a.ideaName = 'Femora';
+      fixed++;
+    }
+
+    if (a.memberId && memMap.has(a.memberId)) {
+      const mem = memMap.get(a.memberId);
+      if (!isPlaceholder(a.applicantName) && isPlaceholder(mem.fullName)) {
+        mem.fullName = a.applicantName;
+        fixed++;
+      } else if (!isPlaceholder(mem.fullName) && isPlaceholder(a.applicantName)) {
+        a.applicantName = mem.fullName;
+        fixed++;
+      }
+    }
+
     if (!STAGE_MAP[a.stage]) {
       a.stage = LEGACY_STAGE_MAP[a.stage] || 'registration';
       fixed++;
@@ -142,6 +256,44 @@ export function repairDB(db) {
     if (!a.bootcamp) { a.bootcamp = { attended: false, date: '', remarks: '' }; fixed++; }
     if (!a.data) { a.data = { consentLetter: false, fundingTemplate: false, msmeRegistered: false, msmeNumber: '', status: 'pending', submittedDate: '' }; fixed++; }
     if (!a.rounds) { a.rounds = {}; fixed++; }
+    if (a.rounds.r1 && (a.rounds.r1.scoreOutOf10 !== undefined || a.rounds.r1.total !== undefined || a.rounds.r1.status)) {
+      if (!Array.isArray(a.rounds.r1.attempts) || a.rounds.r1.attempts.length === 0) {
+        a.rounds.r1.attempts = [{
+          attemptNumber: 1,
+          date: a.rounds.r1.date || a.createdDate || todayISO(),
+          marks: a.rounds.r1.marks || {},
+          total: a.rounds.r1.total || (a.rounds.r1.scoreOutOf10 ? a.rounds.r1.scoreOutOf10 * 10 : 0),
+          scoreOutOf10: a.rounds.r1.scoreOutOf10 || 0,
+          outcome: a.rounds.r1.status || 'selected',
+          remarks: a.rounds.r1.remarks || '',
+          by: a.rounds.r1.by || 'Arun Kumar R'
+        }];
+        fixed++;
+      } else {
+        a.rounds.r1.attempts.forEach((att, idx) => {
+          if (!att.attemptNumber) { att.attemptNumber = idx + 1; fixed++; }
+        });
+      }
+    }
+    if (a.rounds.r2 && (a.rounds.r2.scoreOutOf10 !== undefined || a.rounds.r2.total !== undefined || a.rounds.r2.status)) {
+      if (!Array.isArray(a.rounds.r2.attempts) || a.rounds.r2.attempts.length === 0) {
+        a.rounds.r2.attempts = [{
+          attemptNumber: 1,
+          date: a.rounds.r2.date || a.createdDate || todayISO(),
+          marks: a.rounds.r2.marks || {},
+          total: a.rounds.r2.total || (a.rounds.r2.scoreOutOf10 ? a.rounds.r2.scoreOutOf10 * 10 : 0),
+          scoreOutOf10: a.rounds.r2.scoreOutOf10 || 0,
+          outcome: a.rounds.r2.status || 'selected',
+          remarks: a.rounds.r2.remarks || '',
+          by: a.rounds.r2.by || 'Sakthivel S'
+        }];
+        fixed++;
+      } else {
+        a.rounds.r2.attempts.forEach((att, idx) => {
+          if (!att.attemptNumber) { att.attemptNumber = idx + 1; fixed++; }
+        });
+      }
+    }
     if (!a.finalEval) { a.finalEval = { status: 'pending', decision: '', remarks: '', date: '' }; fixed++; }
     if (!a.bank) { a.bank = { accountName: '', accountNumber: '', bankName: '', ifscCode: '', branch: '' }; fixed++; }
     if (!a.registration) { a.registration = { udyamNumber: (a.data && a.data.msmeNumber) || '', gstNumber: '', panNumber: '', registrationType: '' }; fixed++; }
@@ -153,6 +305,14 @@ export function repairDB(db) {
         phase2: { amount: 0, eligibleAmount: 0, releaseDate: '', status: 'pending', refNumber: '', remarks: '' },
         phase3: { amount: 0, eligibleAmount: 0, releaseDate: '', status: 'pending', refNumber: '', remarks: '' }
       };
+      fixed++;
+    }
+    if (!a.createdDate) {
+      a.createdDate = todayISO();
+      fixed++;
+    }
+    if (!a.lastUpdated) {
+      a.lastUpdated = a.createdDate || todayISO();
       fixed++;
     }
     if (!a.batch && a.createdDate) {
@@ -167,19 +327,25 @@ export function repairDB(db) {
     if (!Array.isArray(a.notes)) { a.notes = []; fixed++; }
     if (!Array.isArray(a.history)) { a.history = []; fixed++; }
 
-    // Ensure corresponding user exists in db.users with fixed password (last 4 digits + ivp)
+    // Ensure corresponding user exists in db.users with password (last 3 digits of phone + @ced)
     const cleanPhone = (a.phone || '').replace(/\D/g, '').slice(-10);
-    if (cleanPhone) {
-      const fixedPassword = cleanPhone.slice(-4) + 'ivp';
+    if (cleanPhone && cleanPhone.length >= 3) {
+      const fixedPassword = cleanPhone.slice(-3) + '@ced';
       const existingUser = db.users.find(u => 
         u.username === cleanPhone || 
-        (u.linkedApplicationId && u.linkedApplicationId === a.applicationId)
+        (u.phone && String(u.phone).replace(/\D/g, '').slice(-10) === cleanPhone)
       );
 
       if (existingUser) {
         existingUser.username = cleanPhone;
-        existingUser.password = fixedPassword;
-        existingUser.name = a.applicantName || existingUser.name;
+        if (!existingUser.password) {
+          existingUser.password = fixedPassword;
+        }
+        if (!isPlaceholder(a.applicantName)) {
+          existingUser.name = a.applicantName;
+        } else if (!isPlaceholder(existingUser.name)) {
+          a.applicantName = existingUser.name;
+        }
         existingUser.role = 'applicant';
         existingUser.linkedApplicationId = a.applicationId;
         existingUser.linkedMemberId = a.memberId;
@@ -202,10 +368,10 @@ export function repairDB(db) {
   // Also sync any members who have phones
   (db.members || []).forEach(m => {
     const cleanPhone = (m.phone || '').replace(/\D/g, '').slice(-10);
-    if (cleanPhone && !db.users.some(u => u.username === cleanPhone)) {
+    if (cleanPhone && cleanPhone.length >= 3 && !db.users.some(u => u.username === cleanPhone)) {
       db.users.push({
         username: cleanPhone,
-        password: cleanPhone.slice(-4) + 'ivp',
+        password: cleanPhone.slice(-3) + '@ced',
         name: m.fullName || 'Student Founder',
         role: 'applicant',
         linkedApplicationId: '',
@@ -216,12 +382,21 @@ export function repairDB(db) {
     }
   });
 
-  // Ensure all existing applicant users have the fixed password format
+  // Ensure all existing applicant users have a password (fallback only if missing)
+  const appMap = new Map((db.applications || []).map(a => [a.applicationId, a]));
   db.users.forEach(u => {
-    if (u.role === 'applicant' && u.username) {
-      const clean = u.username.replace(/\D/g, '').slice(-10);
-      if (clean && clean.length >= 4) {
-        u.password = clean.slice(-4) + 'ivp';
+    if (u.role === 'applicant' && !u.password) {
+      const app = u.linkedApplicationId ? appMap.get(u.linkedApplicationId) : null;
+      const candidatePhone = (u.phone && u.phone.replace(/\D/g, '').length >= 3)
+        ? u.phone
+        : (u.username && u.username.replace(/\D/g, '').length >= 3)
+          ? u.username
+          : (app && app.phone)
+            ? app.phone
+            : '';
+      const clean = candidatePhone.replace(/\D/g, '').slice(-10);
+      if (clean && clean.length >= 3) {
+        u.password = clean.slice(-3) + '@ced';
       }
     }
   });
@@ -239,5 +414,35 @@ export function scoreOutOf10For(marks, criteria) {
   const max = criteria.reduce((s, c) => s + c.sub.reduce((sq, q) => sq + (q.max || 0), 0), 0) || 100;
   const tot = scoreTotalFor(marks, criteria);
   return Math.round((tot / max) * 10 * 10) / 10;
+}
+
+export function getRoundAttempts(roundData) {
+  if (!roundData) return [];
+  if (Array.isArray(roundData.attempts) && roundData.attempts.length > 0) {
+    return roundData.attempts.map((att, idx) => ({
+      ...att,
+      attemptNumber: att.attemptNumber || idx + 1,
+      date: att.date || roundData.date || '—',
+      marks: att.marks || {},
+      total: att.total ?? roundData.total ?? 0,
+      scoreOutOf10: att.scoreOutOf10 ?? roundData.scoreOutOf10 ?? 0,
+      outcome: att.outcome || roundData.status || 'pending',
+      remarks: att.remarks || roundData.remarks || '',
+      by: att.by || roundData.by || ''
+    }));
+  }
+  if (roundData.scoreOutOf10 !== undefined || roundData.total !== undefined || roundData.status) {
+    return [{
+      attemptNumber: 1,
+      date: roundData.date || '—',
+      marks: roundData.marks || {},
+      total: roundData.total || 0,
+      scoreOutOf10: roundData.scoreOutOf10 || 0,
+      outcome: roundData.status || 'pending',
+      remarks: roundData.remarks || '',
+      by: roundData.by || ''
+    }];
+  }
+  return [];
 }
 

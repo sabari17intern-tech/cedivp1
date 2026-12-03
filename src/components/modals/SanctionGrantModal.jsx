@@ -55,12 +55,19 @@ const SanctionGrantModal = () => {
           }
         ];
 
-        return { ...a, grant, history, stage: a.stage === 'registration' || a.stage === 'bootcamp' ? 'approval' : a.stage };
+        return {
+          ...a,
+          grant,
+          history,
+          stage: a.stage === 'registration' || a.stage === 'bootcamp' ? 'approval' : a.stage,
+          lastUpdated: todayISO()
+        };
       }
       return a;
     });
 
-    updateDb({ ...db, applications: updatedApps });
+    const savedApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: savedApp, immediate: true });
     showToast(`Sanctioned ${fmtMoney(amt)} grant for ${app.applicantName}`, 'success');
     closeModal();
   };

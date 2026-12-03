@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
 import { REVIEWERS } from '../../services/dbStore';
-import { fmtDate, stageLabel } from '../../services/utils';
+import { fmtDate, fmtMoney, stageLabel, cleanAppId } from '../../services/utils';
+import { MILESTONE_TEMPLATES, MILESTONE_STATUS_META } from './MilestonesView';
 
 /* ─── helpers ────────────────────────────────────────────────── */
 const ROUND_REVIEWER = {
@@ -31,10 +32,59 @@ function getReviewerApps(reviewerName, applications) {
           date: lastAttempt?.date || '',
           outcome: lastAttempt?.outcome || roundData.status || 'pending',
           remarks: lastAttempt?.remarks || '',
+          attemptCount: attempts.length || 1,
+          attemptNumber: lastAttempt?.attemptNumber || attempts.length || 1
         });
       }
     });
   });
+  return results;
+}
+
+// For each reviewer, collect assigned milestone deliverables
+function getReviewerMilestones(reviewerName, applications) {
+  const results = [];
+  const eligible = (applications || []).filter(a => 
+    (a.grant && a.grant.approvedAmount > 0) ||
+    ['approval', 'grant_phase1', 'grant_phase2', 'grant_phase3', 'completed', 'edi_evaluation', 'ced_final'].includes(a.stage)
+  );
+
+  eligible.forEach(app => {
+    const grant = app.grant || {};
+    const approvedAmount = grant.approvedAmount || 300000;
+    const appMilestones = app.milestones || {};
+
+    (MILESTONE_TEMPLATES || []).forEach(tmpl => {
+      const pKey = tmpl.phaseKey;
+      const savedM = appMilestones[pKey] || {};
+      const assigned = savedM.assignedReviewer || tmpl.defaultReviewer;
+
+      if (assigned === reviewerName) {
+        const phaseData = grant[pKey] || {};
+        const isReleased = phaseData.status === 'released';
+        let status = savedM.status;
+        if (!status) {
+          if (isReleased) status = 'verified';
+          else if (app.stage === `grant_${pKey}` || (tmpl.phaseNum === 1 && grant.approvedAmount > 0)) status = 'under_review';
+          else status = 'pending_submission';
+        }
+
+        results.push({
+          app,
+          template: tmpl,
+          phaseKey: pKey,
+          phaseNum: tmpl.phaseNum,
+          shortTitle: tmpl.shortTitle,
+          deliverables: savedM.customDeliverables || tmpl.deliverables,
+          amount: phaseData.amount || Math.round(approvedAmount * (tmpl.pct / 100)),
+          status,
+          verifiedDate: savedM.verifiedDate || (status === 'verified' ? (phaseData.releaseDate || grant.approvalDate || '') : ''),
+          remarks: savedM.remarks || ''
+        });
+      }
+    });
+  });
+
   return results;
 }
 
@@ -45,7 +95,7 @@ const OUTCOME_META = {
 };
 
 /* ─── sub-component: reviewer card (left column) ─────────────── */
-const ReviewerCard = ({ reviewer, evalCount, selected, onClick }) => {
+const ReviewerCard = ({ reviewer, evalCount, milestoneCount, selected, onClick }) => {
   const initials = reviewer.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   return (
     <button
@@ -81,16 +131,29 @@ const ReviewerCard = ({ reviewer, evalCount, selected, onClick }) => {
         <div style={{ fontSize: '12px', opacity: .75, marginBottom: '6px' }}>
           {reviewer.role} &middot; Round {reviewer.round} &middot; {reviewer.mode}
         </div>
-        <div style={{
-          display: 'inline-flex', alignItems: 'center', gap: '5px',
-          fontSize: '12px', fontWeight: 700,
-          background: selected ? 'rgba(255,255,255,.15)' : 'var(--cyan-50)',
-          color: selected ? 'var(--cyan-200)' : 'var(--cyan-700)',
-          padding: '3px 10px', borderRadius: '999px',
-          border: selected ? '1px solid rgba(255,255,255,.2)' : '1px solid var(--cyan-200)',
-        }}>
-          <Icon name="evaluations" size={12} />
-          {evalCount} Evaluated
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: '5px',
+            fontSize: '11px', fontWeight: 700,
+            background: selected ? 'rgba(255,255,255,.15)' : 'var(--cyan-50)',
+            color: selected ? 'var(--cyan-200)' : 'var(--cyan-700)',
+            padding: '3px 8px', borderRadius: '999px',
+            border: selected ? '1px solid rgba(255,255,255,.2)' : '1px solid var(--cyan-200)',
+          }}>
+            <Icon name="evaluations" size={11} />
+            {evalCount} Evaluated
+          </div>
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: '5px',
+            fontSize: '11px', fontWeight: 700,
+            background: selected ? 'rgba(255,255,255,.15)' : 'var(--navy-50)',
+            color: selected ? '#fff' : 'var(--navy-900)',
+            padding: '3px 8px', borderRadius: '999px',
+            border: selected ? '1px solid rgba(255,255,255,.2)' : '1px solid var(--slate-200)',
+          }}>
+            <Icon name="target" size={11} />
+            {milestoneCount} Milestones
+          </div>
         </div>
       </div>
       <Icon name={selected ? 'arrowRight' : 'arrowRight'} size={16} style={{ opacity: .5 }} />
@@ -106,15 +169,18 @@ const ReviewerView = () => {
   const [selectedReviewer, setSelectedReviewer] = useState(REVIEWERS[0]?.name || '');
   const [search, setSearch] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState('evaluations'); // 'evaluations' | 'milestones'
 
-  // Build per-reviewer evaluation data
+  // Build per-reviewer evaluation & milestone data
   const reviewerData = REVIEWERS.map(rev => ({
     ...rev,
     evals: getReviewerApps(rev.name, applications),
+    milestones: getReviewerMilestones(rev.name, applications),
   }));
 
   const activeReviewer = reviewerData.find(r => r.name === selectedReviewer);
   const allEvals = activeReviewer?.evals || [];
+  const allMilestones = activeReviewer?.milestones || [];
 
   const filteredEvals = allEvals.filter(e => {
     if (outcomeFilter !== 'all' && e.outcome !== outcomeFilter) return false;
@@ -128,22 +194,40 @@ const ReviewerView = () => {
     return true;
   });
 
+  const filteredMilestones = allMilestones.filter(m => {
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      const matchName = m.app.applicantName?.toLowerCase().includes(q);
+      const matchId = m.app.applicationId?.toLowerCase().includes(q);
+      const matchIdea = m.app.ideaName?.toLowerCase().includes(q);
+      const matchDeliverable = m.deliverables?.toLowerCase().includes(q);
+      if (!matchName && !matchId && !matchIdea && !matchDeliverable) return false;
+    }
+    return true;
+  });
+
   const totalScore = allEvals.length
     ? (allEvals.reduce((s, e) => s + (Number(e.score) || 0), 0) / allEvals.length).toFixed(1)
     : '—';
 
   const selectedCount = allEvals.filter(e => e.outcome === 'selected').length;
   const rejectedCount = allEvals.filter(e => e.outcome === 'rejected').length;
+  const verifiedMilestoneCount = allMilestones.filter(m => m.status === 'verified').length;
 
   return (
     <div>
       {/* Page header */}
       <div className="page-head">
         <div>
-          <h1>Reviewer Activity Log</h1>
+          <h1>Reviewer Activity &amp; Milestones</h1>
           <div className="desc">
-            Track who evaluated whom, dates, scores &amp; outcomes — per reviewer
+            Track evaluations, candidate scores, and milestone verifications per assigned reviewer
           </div>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-secondary btn-sm" onClick={() => navigate('milestones')}>
+            <Icon name="target" size={14} /> All Milestones Management &rarr;
+          </button>
         </div>
       </div>
 
@@ -164,26 +248,29 @@ const ReviewerView = () => {
               key={rev.key}
               reviewer={rev}
               evalCount={rev.evals.length}
+              milestoneCount={rev.milestones.length}
               selected={selectedReviewer === rev.name}
               onClick={() => { setSelectedReviewer(rev.name); setSearch(''); setOutcomeFilter('all'); }}
             />
           ))}
 
           {/* Summary card */}
-          {activeReviewer && allEvals.length > 0 && (
+          {activeReviewer && (
             <div className="card" style={{ padding: '16px', marginTop: '4px' }}>
               <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--slate-500)', textTransform: 'uppercase', marginBottom: '12px' }}>
-                Summary
+                Reviewer Summary
               </div>
               {[
                 { label: 'Total Evaluated', value: allEvals.length, color: 'var(--navy-900)' },
-                { label: 'Avg Score', value: totalScore + ' / 10', color: 'var(--cyan-700)' },
-                { label: 'Selected', value: selectedCount, color: 'var(--success)' },
-                { label: 'Rejected', value: rejectedCount, color: 'var(--danger)' },
+                { label: 'Avg Eval Score', value: totalScore + ' / 10', color: 'var(--cyan-700)' },
+                { label: 'Selected Candidates', value: selectedCount, color: 'var(--success)' },
+                { label: 'Rejected Candidates', value: rejectedCount, color: 'var(--danger)' },
+                { label: 'Assigned Milestones', value: allMilestones.length, color: 'var(--navy-900)' },
+                { label: 'Verified Milestones', value: verifiedMilestoneCount, color: 'var(--success)' },
               ].map(stat => (
                 <div key={stat.label} style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '7px 0', borderBottom: '1px solid var(--slate-100)', fontSize: '13px'
+                  padding: '7px 0', borderBottom: '1px solid var(--slate-100)', fontSize: '12.5px'
                 }}>
                   <span style={{ color: 'var(--slate-600)' }}>{stat.label}</span>
                   <strong style={{ color: stat.color }}>{stat.value}</strong>
@@ -193,7 +280,7 @@ const ReviewerView = () => {
           )}
         </div>
 
-        {/* ── RIGHT COLUMN: Evaluations table ── */}
+        {/* ── RIGHT COLUMN: Content ── */}
         <div>
           {activeReviewer ? (
             <>
@@ -219,17 +306,158 @@ const ReviewerView = () => {
                     {activeReviewer.role} &middot; Round {activeReviewer.round} &middot; {activeReviewer.mode}
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--cyan-400)' }}>
-                    {allEvals.length}
+                <div style={{ display: 'flex', gap: '20px', textAlign: 'right' }}>
+                  <div>
+                    <div style={{ fontSize: '26px', fontWeight: 800, color: 'var(--cyan-400)' }}>
+                      {allEvals.length}
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,.7)' }}>Evaluations</div>
                   </div>
-                  <div style={{ fontSize: '12px', color: 'rgba(255,255,255,.6)' }}>Total Evaluations</div>
+                  <div>
+                    <div style={{ fontSize: '26px', fontWeight: 800, color: '#A7F3D0' }}>
+                      {allMilestones.length}
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,.7)' }}>Milestones</div>
+                  </div>
                 </div>
               </div>
 
-              {/* Filter bar */}
-              <div className="table-card">
-                <div className="table-toolbar" style={{ flexWrap: 'wrap', gap: '10px' }}>
+              {/* Sub-Tabs: Evaluations vs Milestones */}
+              <div style={{ display: 'flex', gap: '10px', marginBottom: '14px' }}>
+                <button
+                  className={`btn btn-sm ${activeTab === 'evaluations' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setActiveTab('evaluations')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Icon name="evaluations" size={13} /> Evaluations Log ({allEvals.length})
+                </button>
+                <button
+                  className={`btn btn-sm ${activeTab === 'milestones' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setActiveTab('milestones')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Icon name="target" size={13} /> Assigned Milestones ({allMilestones.length})
+                </button>
+              </div>
+
+              {activeTab === 'milestones' ? (
+                /* ── Milestone Verifications by this Reviewer ── */
+                <div className="table-card">
+                  <div className="table-toolbar" style={{ flexWrap: 'wrap', gap: '10px' }}>
+                    <h3 style={{ fontSize: '14.5px', flex: 1 }}>
+                      Milestone Verifications assigned to {activeReviewer.name}
+                      <span style={{ fontWeight: 400, color: 'var(--slate-500)', marginLeft: '6px' }}>
+                        ({filteredMilestones.length} total)
+                      </span>
+                    </h3>
+                    <div className="topbar-search" style={{ maxWidth: '240px' }}>
+                      <Icon name="search" />
+                      <input
+                        type="text"
+                        placeholder="Search startup or deliverable..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                      />
+                    </div>
+                    <button className="btn btn-secondary btn-sm" onClick={() => navigate('milestones')}>
+                      Open Full Milestones Board &rarr;
+                    </button>
+                  </div>
+
+                  <div className="tbl-scroll">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Grant ID</th>
+                          <th>Startup &amp; Founder</th>
+                          <th>Milestone Phase</th>
+                          <th>Deliverables &amp; Scope</th>
+                          <th>Tranche Amount</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredMilestones.length > 0 ? (
+                          filteredMilestones.map(m => {
+                            const meta = MILESTONE_STATUS_META[m.status] || MILESTONE_STATUS_META.pending_submission;
+                            return (
+                              <tr key={m.app.applicationId + '_' + m.phaseKey}>
+                                <td>
+                                  <span
+                                    className="app-id"
+                                    style={{ cursor: 'pointer', color: 'var(--cyan-700)', fontWeight: 700 }}
+                                    onClick={() => openDrawer(m.app.applicationId)}
+                                  >
+                                    {cleanAppId(m.app.applicationId)}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--navy-900)' }}>
+                                    {m.app.applicantName}
+                                  </div>
+                                  <div style={{ fontSize: '11.5px', color: 'var(--slate-500)' }}>
+                                    {m.app.ideaName || 'Startup'}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span style={{ fontWeight: 700, fontSize: '12.5px', color: 'var(--navy-900)' }}>
+                                    Phase {m.phaseNum} ({m.template.pct}%)
+                                  </span>
+                                  <div style={{ fontSize: '11px', color: 'var(--slate-500)' }}>
+                                    {m.shortTitle}
+                                  </div>
+                                </td>
+                                <td>
+                                  <div style={{ fontSize: '11.5px', color: 'var(--slate-700)', maxWidth: '280px', lineHeight: 1.4 }}>
+                                    {m.deliverables}
+                                  </div>
+                                </td>
+                                <td>
+                                  <strong style={{ fontSize: '13px', color: 'var(--navy-900)' }}>
+                                    {fmtMoney(m.amount)}
+                                  </strong>
+                                </td>
+                                <td>
+                                  <span className={`badge ${meta.cls}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                                    <Icon name={meta.icon} size={10} /> {meta.label}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: '6px' }}>
+                                    <button
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() => navigate('milestones')}
+                                      title="Review on Milestones board"
+                                    >
+                                      <Icon name="checkSquare" size={12} /> Verify
+                                    </button>
+                                    <button
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => openDrawer(m.app.applicationId)}
+                                      title="View Application Details"
+                                    >
+                                      <Icon name="eye" size={12} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ) : (
+                          <tr>
+                            <td colSpan="7" className="table-empty">
+                              No milestone deliverables currently mapped to {activeReviewer.name}.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="table-card">
+                  <div className="table-toolbar" style={{ flexWrap: 'wrap', gap: '10px' }}>
                   <h3 style={{ fontSize: '14.5px', flex: 1 }}>
                     Evaluations by {activeReviewer.name}
                     <span style={{ fontWeight: 400, color: 'var(--slate-500)', marginLeft: '6px' }}>
@@ -281,7 +509,7 @@ const ReviewerView = () => {
                           return (
                             <tr key={e.app.applicationId + '_' + e.roundKey}>
                               <td style={{ color: 'var(--slate-400)', fontSize: '12px' }}>{idx + 1}</td>
-                              <td className="cell-id">{e.app.applicationId}</td>
+                              <td className="cell-id">{cleanAppId(e.app.applicationId)}</td>
                               <td className="cell-strong">{e.app.applicantName}</td>
                               <td style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {e.app.ideaName || '—'}
@@ -290,6 +518,12 @@ const ReviewerView = () => {
                                 <span className={`badge ${e.roundKey === 'r1' ? 'badge-info' : 'badge-warning'}`}>
                                   {e.roundLabel}
                                 </span>
+                                {e.attemptCount > 0 && (
+                                  <div style={{ fontSize: '10px', color: 'var(--slate-500)', marginTop: '2px', fontWeight: 600 }}>
+                                    {e.attemptCount} {e.attemptCount === 1 ? 'Attempt' : 'Attempts'}
+                                    {e.attemptCount > 1 && ` (Att #${e.attemptNumber})`}
+                                  </div>
+                                )}
                               </td>
                               <td>
                                 <span style={{
@@ -346,6 +580,7 @@ const ReviewerView = () => {
                   </table>
                 </div>
               </div>
+              )}
 
               {/* Remarks section (if any) */}
               {filteredEvals.some(e => e.remarks) && (

@@ -8,6 +8,7 @@ const ADMIN_NAV = [
   { key: 'applications', label: 'Applications', icon: 'applications' },
   { key: 'evaluations', label: 'Evaluations', icon: 'evaluations' },
   { key: 'reviewers', label: 'Reviewer Activity', icon: 'userCheck' },
+  { key: 'milestones', label: 'Milestones', icon: 'target' },
   { key: 'edi', label: 'Grant Review', icon: 'edi' },
   { key: 'grants', label: 'Grants', icon: 'grants' },
   { key: 'analytics', label: 'Analytics', icon: 'chart' },
@@ -27,14 +28,22 @@ const APPLICANT_NAV = [
 ];
 
 const Sidebar = ({ isOpen, onClose }) => {
-  const { currentUser, currentPage, navigate, logout } = useAuth();
+  const { db, currentUser, currentPage, navigate, logout } = useAuth();
   if (!currentUser) return null;
 
   const isAdmin = currentUser.role === 'admin';
   const navItems = isAdmin ? ADMIN_NAV : APPLICANT_NAV;
 
-  const initials = currentUser.name
-    ? currentUser.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
+  const userApp = !isAdmin ? (db?.applications || []).find(a => 
+    (currentUser?.linkedApplicationId && a.applicationId === currentUser.linkedApplicationId) ||
+    (a.phone && currentUser?.username && a.phone.replace(/\D/g, '').slice(-10) === currentUser.username.replace(/\D/g, '').slice(-10)) ||
+    (currentUser?.email && a.email && a.email.toLowerCase() === currentUser.email.toLowerCase()) ||
+    (currentUser?.name && a.applicantName === currentUser.name)
+  ) : null;
+
+  const effectiveName = (!isAdmin && userApp?.applicantName) ? userApp.applicantName : (currentUser.name || 'User');
+  const initials = effectiveName
+    ? effectiveName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase()
     : 'U';
 
   return (
@@ -52,7 +61,16 @@ const Sidebar = ({ isOpen, onClose }) => {
       />
       <aside id="sidebar" className={isOpen ? 'open' : ''}>
         <div className="sidebar-brand">
-          <img src="/CEDlogo.png" alt="CED Logo" className="brand-logo" />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <img src="/CEDlogo.png" alt="CED Logo" className="brand-logo" style={{ marginBottom: 0 }} />
+            <button
+              className="sidebar-close-btn"
+              onClick={onClose}
+              aria-label="Close menu"
+            >
+              <Icon name="x" size={18} />
+            </button>
+          </div>
           <div className="org">CED GRANT</div>
           <div className="sub">CED &middot; ANNA UNIVERSITY</div>
         </div>
@@ -86,7 +104,7 @@ const Sidebar = ({ isOpen, onClose }) => {
           >
             <div className="avatar">{initials}</div>
             <div>
-              <div className="name">{currentUser.name}</div>
+              <div className="name">{effectiveName}</div>
               <div className="role">{isAdmin ? (currentUser.title || 'Administrator') : 'Grant Applicant'}</div>
             </div>
           </div>

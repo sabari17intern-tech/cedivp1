@@ -244,7 +244,7 @@ sheetIVP.forEach(row => {
   if (phone && phone.length === 10) {
     db.users.push({
       username: phone,
-      password: password || 'grant123',
+      password: phone.slice(-3) + '@ced',
       role: 'applicant',
       name: name,
       linkedApplicationId: appId

@@ -1,5 +1,5 @@
-const supabaseUrl = 'https://atwxokzxgbzluqdwgvml.supabase.co';
-const supabaseKey = 'sb_publishable_3shb08pQrYbqQtSJhgfTGQ_QeJ0oKP_';
+const supabaseUrl = 'https://nzyjiqsumzbaofiabval.supabase.co';
+const supabaseKey = 'sb_publishable_sWsNbDk7kvhorApwpMiaZw_gIM3s_aW';
 
 async function verifyFreshDeviceLoad() {
   console.log('========================================================');

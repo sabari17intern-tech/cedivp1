@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../common/Icon';
-import { fmtDate, fmtMoney, stageLabel, stagePct, STAGES, STAGE_KEYS, stageIndex, todayISO } from '../../services/utils';
+import { fmtDate, fmtMoney, stageLabel, stagePct, STAGES, STAGE_KEYS, stageIndex, todayISO, cleanAppId } from '../../services/utils';
 import { printStudentReport } from '../../services/pdfService';
 import { DOCUMENT_SPECS, getDocLink } from '../../pages/Admin/DocumentsView';
+import { getRoundAttempts } from '../../services/dbStore';
 
 const Drawer = () => {
-  const { db, updateDb, drawerAppId, closeDrawer, showToast, openModal } = useAuth();
+  const { db, updateDb, drawerAppId, closeDrawer, showToast, openModal, currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [noteText, setNoteText] = useState('');
   const [copiedId, setCopiedId] = useState(false);
@@ -54,6 +55,9 @@ const Drawer = () => {
   const app = (db.applications || []).find(a => a.applicationId === drawerAppId);
   if (!app) return null;
 
+  const r1Attempts = getRoundAttempts(app.rounds?.r1);
+  const r2Attempts = getRoundAttempts(app.rounds?.r2);
+
   // Initialize edit forms when app opens or changes
   const initEditForm = () => {
     setEditFormData({
@@ -98,7 +102,7 @@ const Drawer = () => {
           }
         ];
 
-        return {
+        let updatedItem = {
           ...a,
           ideaName: editFormData.ideaName,
           sector: editFormData.sector,
@@ -127,27 +131,45 @@ const Drawer = () => {
           history,
           lastUpdated: todayISO()
         };
+        return updatedItem;
       }
       return a;
     });
 
+    // Also sync member if name or details changed
+    let updatedMembers = [...(db.members || [])];
+    const mIdx = updatedMembers.findIndex(m => (app.memberId && m.memberId === app.memberId) || m.phone === (cleanPhone || app.phone));
+    if (mIdx >= 0) {
+      updatedMembers[mIdx] = {
+        ...updatedMembers[mIdx],
+        fullName: editFormData.applicantName || updatedMembers[mIdx].fullName,
+        phone: cleanPhone || updatedMembers[mIdx].phone,
+        email: editFormData.email || updatedMembers[mIdx].email,
+        college: editFormData.college || updatedMembers[mIdx].college,
+        department: editFormData.department || updatedMembers[mIdx].department,
+        district: editFormData.district || updatedMembers[mIdx].district
+      };
+    }
+
     // Also sync user if phone or name changed
     let updatedUsers = [...(db.users || [])];
-    if (cleanPhone) {
-      const fixedPassword = cleanPhone.slice(-4) + 'ivp';
-      const uIdx = updatedUsers.findIndex(u => u.linkedApplicationId === app.applicationId || u.username === cleanPhone);
+    if (cleanPhone || editFormData.applicantName) {
+      const uPhone = cleanPhone || (app.phone || '').replace(/\D/g, '').slice(-10);
+      const fixedPassword = uPhone ? uPhone.slice(-3) + '@ced' : '';
+      const uIdx = updatedUsers.findIndex(u => (app.applicationId && u.linkedApplicationId === app.applicationId) || (uPhone && u.username === uPhone));
       if (uIdx >= 0) {
         updatedUsers[uIdx] = {
           ...updatedUsers[uIdx],
-          username: cleanPhone,
-          password: fixedPassword,
-          name: editFormData.applicantName,
-          phone: cleanPhone
+          username: uPhone || updatedUsers[uIdx].username,
+          password: fixedPassword || updatedUsers[uIdx].password,
+          name: editFormData.applicantName || updatedUsers[uIdx].name,
+          phone: uPhone || updatedUsers[uIdx].phone
         };
       }
     }
 
-    updateDb({ ...db, applications: updatedApps, users: updatedUsers });
+    const savedApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps, members: updatedMembers, users: updatedUsers }, { syncApp: savedApp, immediate: true });
     setIsEditing(false);
     showToast('Startup details updated successfully.', 'success');
   };
@@ -160,7 +182,12 @@ const Drawer = () => {
   };
 
   const handleStageChange = (newStage) => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Only administrators can advance or change grant stages.', 'warning');
+      return;
+    }
     if (newStage === app.stage) return;
+    let targetApp = null;
     const updatedApps = db.applications.map(a => {
       if (a.applicationId === app.applicationId) {
         const history = [
@@ -175,11 +202,12 @@ const Drawer = () => {
             remarks: 'Updated via Application Drawer.'
           }
         ];
-        return { ...a, stage: newStage, history, lastUpdated: todayISO() };
+        targetApp = { ...a, stage: newStage, history, lastUpdated: todayISO() };
+        return targetApp;
       }
       return a;
     });
-    updateDb({ ...db, applications: updatedApps });
+    updateDb({ ...db, applications: updatedApps }, { syncApp: targetApp, immediate: true });
     showToast(`Moved to ${stageLabel(newStage)}`, 'success');
   };
 
@@ -206,7 +234,8 @@ const Drawer = () => {
       }
       return a;
     });
-    updateDb({ ...db, applications: updatedApps });
+    const savedApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: savedApp, immediate: true });
     setNoteText('');
     showToast('Internal note saved.', 'success');
   };
@@ -219,7 +248,8 @@ const Drawer = () => {
       }
       return a;
     });
-    updateDb({ ...db, applications: updatedApps });
+    const savedApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: savedApp, immediate: true });
     showToast('Note deleted.', 'info');
   };
 
@@ -242,11 +272,13 @@ const Drawer = () => {
             remarks: 'Updated via Drawer.'
           }
         ];
-        return { ...a, data: newData, history, lastUpdated: todayISO() };
+        const savedApp = { ...a, data: newData, history, lastUpdated: todayISO() };
+        return savedApp;
       }
       return a;
     });
-    updateDb({ ...db, applications: updatedApps });
+    const targetApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: targetApp, immediate: true });
     showToast('Document status updated.', 'success');
   };
 
@@ -285,7 +317,8 @@ const Drawer = () => {
       return a;
     });
 
-    updateDb({ ...db, applications: updatedApps });
+    const targetApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: targetApp, immediate: true });
     setEditingDrawerDocKey(null);
     setDrawerDocLinkInput('');
     showToast(`Saved ${specName} Drive link!`, 'success');
@@ -312,7 +345,8 @@ const Drawer = () => {
       }
       return a;
     });
-    updateDb({ ...db, applications: updatedApps });
+    const targetApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: targetApp, immediate: true });
     setIsEditingBank(false);
     showToast('Bank details updated successfully.', 'success');
   };
@@ -373,7 +407,8 @@ const Drawer = () => {
       return a;
     });
 
-    updateDb({ ...db, applications: updatedApps });
+    const targetApp = updatedApps.find(a => a.applicationId === app.applicationId);
+    updateDb({ ...db, applications: updatedApps }, { syncApp: targetApp, immediate: true });
     setEditingPhase(null);
     showToast(`${phaseName} disbursement recorded.`, 'success');
   };
@@ -421,11 +456,12 @@ const Drawer = () => {
       return a;
     });
 
+    const targetApp = updatedApps.find(a => a.applicationId === app.applicationId);
     updateDb({
       ...db,
       members: [...(db.members || []), newMem],
       applications: updatedApps
-    });
+    }, { syncApp: targetApp, immediate: true });
 
     setShowAddTeamMember(false);
     setNewMemberData({ name: '', role: 'Co-founder', phone: '', email: '', rollNo: '', dept: '' });
@@ -472,7 +508,7 @@ const Drawer = () => {
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── Top Header ── */}
-        <div style={{
+        <div className="drawer-header" style={{
           padding: '20px 24px',
           background: 'linear-gradient(135deg, var(--navy-900) 0%, var(--navy-800) 100%)',
           color: '#fff',
@@ -499,7 +535,7 @@ const Drawer = () => {
                 onClick={handleCopyId}
                 title="Click to copy Application ID"
               >
-                {app.applicationId}
+                {cleanAppId(app.applicationId)}
                 <Icon name={copiedId ? "check" : "copy"} size={12} />
               </span>
 
@@ -688,7 +724,7 @@ const Drawer = () => {
         </div>
 
         {/* ── Main Tab Content Body ── */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '24px', background: 'var(--slate-50)' }}>
+        <div className="drawer-body-wrap" style={{ flex: 1, overflowY: 'auto', padding: '24px', background: 'var(--slate-50)' }}>
 
           {/* ═════════ INLINE EDIT MODE (When active) ═════════ */}
           {isEditing && editFormData && (
@@ -697,7 +733,7 @@ const Drawer = () => {
                 <h3 style={{ fontSize: '16px', margin: 0, color: 'var(--navy-900)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Icon name="edit" size={18} /> Edit Startup &amp; Applicant Details
                 </h3>
-                <span style={{ fontSize: '11.5px', color: 'var(--slate-400)' }}>Modifying {app.applicationId}</span>
+                <span style={{ fontSize: '11.5px', color: 'var(--slate-400)' }}>Modifying {cleanAppId(app.applicationId)}</span>
               </div>
 
               <div className="form-grid" style={{ marginBottom: '16px' }}>
@@ -838,6 +874,157 @@ const Drawer = () => {
           {/* ═════════ TAB 1: OVERVIEW ═════════ */}
           {activeTab === 'overview' && (
             <div>
+              {/* ── Grant Lifecycle Stages Pipeline Rail (Like Workflow Photo) ── */}
+              <div className="pipeline-wrap" style={{
+                background: '#fff',
+                border: '1px solid var(--slate-200)',
+                borderRadius: '14px',
+                padding: '20px 22px 18px',
+                marginBottom: '20px',
+                boxShadow: 'var(--shadow-sm)'
+              }}>
+                <div className="pipeline-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--navy-900)' }}>
+                      Grant Lifecycle Stages
+                    </h3>
+                    <div style={{ fontSize: '12px', color: 'var(--slate-500)', marginTop: '2px' }}>
+                      Student Current Stage: <strong style={{ color: 'var(--cyan-700)' }}>{stageLabel(app.stage)}</strong> &middot; Step {stageIndex(app.stage) + 1} of {STAGES.length} ({stagePct(app.stage)}% completed)
+                    </div>
+                  </div>
+                  <span className="badge badge-info" style={{ fontSize: '11px', fontWeight: 700 }}>
+                    {stagePct(app.stage)}% Lifecycle Completed
+                  </span>
+                </div>
+
+                <div className="pipeline-rail" style={{ display: 'flex', overflowX: 'auto', paddingBottom: '10px', gap: 0 }}>
+                  {STAGES.map((s, idx) => {
+                    const curIdx = stageIndex(app.stage);
+                    const isCompleted = idx < curIdx;
+                    const isCurrent = idx === curIdx;
+
+                    return (
+                      <div
+                        key={s.key}
+                        className={`pipeline-stage ${isCurrent ? 'selected' : ''}`}
+                        style={{
+                          flex: '1 1 0',
+                          minWidth: '85px',
+                          textAlign: 'center',
+                          position: 'relative',
+                          padding: '8px 4px 10px',
+                          cursor: 'default',
+                          borderRadius: '8px',
+                          userSelect: 'none'
+                        }}
+                        title={`Step ${idx + 1}: ${s.label} (${isCompleted ? 'Completed' : isCurrent ? 'Student Current Stage' : 'Upcoming Stage'})`}
+                      >
+                        {/* Connector Line */}
+                        {idx > 0 && (
+                          <div
+                            className="line"
+                            style={{
+                              position: 'absolute',
+                              top: '25px',
+                              left: '-50%',
+                              width: '100%',
+                              height: '2.5px',
+                              background: idx <= curIdx ? 'var(--cyan-600)' : 'var(--slate-200)',
+                              zIndex: 0
+                            }}
+                          />
+                        )}
+
+                        {/* Step Number Node */}
+                        <div
+                          className="node"
+                          style={{
+                            width: '34px',
+                            height: '34px',
+                            borderRadius: '50%',
+                            margin: '0 auto 8px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            position: 'relative',
+                            zIndex: 1,
+                            fontFamily: 'var(--font-mono)',
+                            fontWeight: 800,
+                            fontSize: '13px',
+                            transition: 'all 0.2s ease',
+                            border: isCurrent
+                              ? '2.5px solid var(--cyan-600)'
+                              : isCompleted
+                              ? '2.5px solid var(--success)'
+                              : '2px solid var(--slate-300)',
+                            background: isCurrent
+                              ? 'var(--navy-900)'
+                              : isCompleted
+                              ? '#ECFDF5'
+                              : '#fff',
+                            color: isCurrent
+                              ? '#fff'
+                              : isCompleted
+                              ? 'var(--success)'
+                              : 'var(--slate-500)',
+                            boxShadow: isCurrent ? '0 0 0 4px rgba(20, 155, 192, 0.25)' : 'none'
+                          }}
+                        >
+                          {isCompleted ? '✓' : idx + 1}
+                        </div>
+
+                        {/* Stage Short Label */}
+                        <span
+                          className="stage-lbl"
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: isCurrent ? 800 : isCompleted ? 700 : 600,
+                            color: isCurrent ? 'var(--cyan-700)' : isCompleted ? 'var(--navy-900)' : 'var(--slate-500)',
+                            display: 'block',
+                            lineHeight: 1.25,
+                            minHeight: '26px'
+                          }}
+                        >
+                          {s.short}
+                        </span>
+
+                        {/* Status Label */}
+                        {isCurrent && (
+                          <span
+                            style={{
+                              fontSize: '9px',
+                              background: 'var(--cyan-600)',
+                              color: '#fff',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontWeight: 800,
+                              textTransform: 'uppercase',
+                              display: 'inline-block',
+                              marginTop: '4px'
+                            }}
+                          >
+                            Current
+                          </span>
+                        )}
+                        {isCompleted && (
+                          <span
+                            style={{
+                              fontSize: '9.5px',
+                              color: 'var(--success)',
+                              fontWeight: 700,
+                              display: 'inline-block',
+                              marginTop: '4px'
+                            }}
+                          >
+                            Done
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Quick Metrics Bar */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '20px' }}>
                 <div className="stat-card" style={{ padding: '12px 14px' }}>
@@ -856,14 +1043,18 @@ const Drawer = () => {
                   <div className="val" style={{ fontSize: '16px', color: app.rounds?.r1 ? 'var(--cyan-700)' : 'var(--slate-400)' }}>
                     {app.rounds?.r1 ? `${app.rounds.r1.scoreOutOf10 || 0}/10` : '—'}
                   </div>
-                  <div className="lbl" style={{ fontSize: '11px' }}>Round 1</div>
+                  <div className="lbl" style={{ fontSize: '11px' }}>
+                    Round 1 {r1Attempts.length > 0 ? `(${r1Attempts.length} att)` : ''}
+                  </div>
                 </div>
 
                 <div className="stat-card" style={{ padding: '12px 14px' }}>
                   <div className="val" style={{ fontSize: '16px', color: app.rounds?.r2 ? 'var(--violet)' : 'var(--slate-400)' }}>
                     {app.rounds?.r2 ? `${app.rounds.r2.scoreOutOf10 || 0}/10` : '—'}
                   </div>
-                  <div className="lbl" style={{ fontSize: '11px' }}>Round 2</div>
+                  <div className="lbl" style={{ fontSize: '11px' }}>
+                    Round 2 {r2Attempts.length > 0 ? `(${r2Attempts.length} att)` : ''}
+                  </div>
                 </div>
               </div>
 
@@ -1027,34 +1218,47 @@ const Drawer = () => {
           {/* ═════════ TAB 2: EVALUATIONS ═════════ */}
           {activeTab === 'evaluation' && (
             <div>
-              <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
-                <button className="btn btn-primary btn-sm" onClick={() => openModal('scoreSheet', { app, round: 1 })}>
-                  <Icon name="evaluations" /> Score Round 1 Evaluation
+              <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+                <button className="btn btn-primary btn-sm" onClick={() => openModal('scoreSheet', { app, round: 1, mode: 'new_attempt' })}>
+                  <Icon name="evaluations" /> + Record Round 1 Attempt (Attempt #{r1Attempts.length + 1})
                 </button>
-                <button className="btn btn-accent btn-sm" onClick={() => openModal('scoreSheet', { app, round: 2 })}>
-                  <Icon name="evaluations" /> Score Round 2 Evaluation
+                <button className="btn btn-accent btn-sm" onClick={() => openModal('scoreSheet', { app, round: 2, mode: 'new_attempt' })}>
+                  <Icon name="evaluations" /> + Record Round 2 Attempt (Attempt #{r2Attempts.length + 1})
                 </button>
               </div>
 
-              {/* Round 1 Evaluation Card */}
+              {/* Round 1 Evaluation Card with Attempts Breakdown */}
               <div className="card" style={{ padding: '20px', marginBottom: '18px', background: '#fff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
                   <div>
-                    <h4 style={{ fontSize: '15px', margin: 0, color: 'var(--navy-900)' }}>
-                      Round 1: Initial Pitch Evaluation
-                    </h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <h4 style={{ fontSize: '15px', margin: 0, color: 'var(--navy-900)' }}>
+                        Round 1: Initial Pitch Evaluation
+                      </h4>
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          background: r1Attempts.length > 0 ? '#e0f2fe' : '#f1f5f9',
+                          color: r1Attempts.length > 0 ? '#0369a1' : '#64748b'
+                        }}
+                      >
+                        {r1Attempts.length} {r1Attempts.length === 1 ? 'Attempt' : 'Attempts'}
+                      </span>
+                    </div>
                     <div style={{ fontSize: '12px', color: 'var(--slate-400)', marginTop: '2px' }}>
-                      Reviewer: Arun Kumar R &middot; Online Mode
+                      Primary Reviewer: Arun Kumar R &middot; Online Screening Mode
                     </div>
                   </div>
 
-                  {app.rounds?.r1 ? (
+                  {r1Attempts.length > 0 ? (
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--cyan-700)' }}>
-                        {app.rounds.r1.scoreOutOf10 || 0} <span style={{ fontSize: '13px', color: 'var(--slate-400)' }}>/ 10</span>
+                        {app.rounds?.r1?.scoreOutOf10 ?? r1Attempts[r1Attempts.length - 1].scoreOutOf10} <span style={{ fontSize: '13px', color: 'var(--slate-400)' }}>/ 10</span>
                       </div>
-                      <span className={`badge ${app.rounds.r1.status === 'selected' ? 'badge-success' : app.rounds.r1.status === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>
-                        {app.rounds.r1.status ? app.rounds.r1.status.toUpperCase() : 'SCORED'}
+                      <span className={`badge ${app.rounds?.r1?.status === 'selected' ? 'badge-success' : app.rounds?.r1?.status === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>
+                        {app.rounds?.r1?.status ? app.rounds.r1.status.toUpperCase() : 'SCORED'}
                       </span>
                     </div>
                   ) : (
@@ -1062,21 +1266,69 @@ const Drawer = () => {
                   )}
                 </div>
 
-                {app.rounds?.r1 ? (
-                  <div style={{ marginTop: '12px', fontSize: '13px' }}>
-                    <div style={{ background: 'var(--slate-50)', padding: '12px 14px', borderRadius: '8px', border: '1px solid var(--slate-200)', marginBottom: '12px' }}>
-                      <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--slate-400)', fontWeight: 700, marginBottom: '2px' }}>
-                        Evaluator Remarks:
+                {r1Attempts.length > 0 ? (
+                  <div>
+                    {/* Attempts Chronological List */}
+                    <div style={{ marginBottom: '14px' }}>
+                      <div style={{ fontSize: '11.5px', textTransform: 'uppercase', color: 'var(--slate-500)', fontWeight: 700, marginBottom: '8px' }}>
+                        Attempt Breakdown ({r1Attempts.length} Attempt{r1Attempts.length > 1 ? 's' : ''}):
                       </div>
-                      <div style={{ color: 'var(--slate-700)' }}>{app.rounds.r1.remarks || 'No specific remarks entered.'}</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {r1Attempts.map((att, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--slate-200)',
+                              background: idx === r1Attempts.length - 1 ? 'var(--cyan-50)' : 'var(--slate-50)'
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <strong style={{ color: 'var(--navy-900)', fontSize: '13px' }}>
+                                  Attempt #{att.attemptNumber || (idx + 1)}
+                                </strong>
+                                {idx === r1Attempts.length - 1 && (
+                                  <span style={{ fontSize: '10px', background: 'var(--cyan-700)', color: '#fff', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                                    LATEST
+                                  </span>
+                                )}
+                                <span style={{ fontSize: '11.5px', color: 'var(--slate-500)' }}>
+                                  &middot; {fmtDate(att.date)} &middot; By {att.by || 'Reviewer'}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontWeight: 800, fontSize: '13.5px', color: 'var(--cyan-700)' }}>
+                                  {att.scoreOutOf10}/10 <span style={{ fontSize: '11px', color: 'var(--slate-500)', fontWeight: 400 }}>({att.total || 0}/100)</span>
+                                </span>
+                                <span className={`badge ${att.outcome === 'selected' ? 'badge-success' : att.outcome === 'rejected' ? 'badge-danger' : 'badge-warning'}`} style={{ fontSize: '10px' }}>
+                                  {att.outcome || 'Pending'}
+                                </span>
+                              </div>
+                            </div>
+                            <div style={{ fontSize: '12.5px', color: 'var(--slate-700)', marginTop: '4px' }}>
+                              <strong>Remarks:</strong> {att.remarks || 'No detailed remarks recorded.'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => openModal('scoreSheet', { app, round: 1 })}
-                    >
-                      <Icon name="edit" size={13} /> Edit / Re-score Round 1
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => openModal('scoreSheet', { app, round: 1, mode: 'new_attempt' })}
+                      >
+                        <Icon name="plus" size={12} /> Record New Attempt #{r1Attempts.length + 1}
+                      </button>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => openModal('scoreSheet', { app, round: 1, mode: 'edit_last' })}
+                      >
+                        <Icon name="edit" size={12} /> Edit Last Attempt #{r1Attempts[r1Attempts.length - 1]?.attemptNumber || r1Attempts.length}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div style={{ color: 'var(--slate-400)', fontSize: '13px', padding: '12px 0' }}>
@@ -1085,25 +1337,38 @@ const Drawer = () => {
                 )}
               </div>
 
-              {/* Round 2 Evaluation Card */}
+              {/* Round 2 Evaluation Card with Attempts Breakdown */}
               <div className="card" style={{ padding: '20px', background: '#fff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
                   <div>
-                    <h4 style={{ fontSize: '15px', margin: 0, color: 'var(--navy-900)' }}>
-                      Round 2: Final Expert Pitch Evaluation
-                    </h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <h4 style={{ fontSize: '15px', margin: 0, color: 'var(--navy-900)' }}>
+                        Round 2: Final Expert Pitch Evaluation
+                      </h4>
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          background: r2Attempts.length > 0 ? '#ede9fe' : '#f1f5f9',
+                          color: r2Attempts.length > 0 ? '#6d28d9' : '#64748b'
+                        }}
+                      >
+                        {r2Attempts.length} {r2Attempts.length === 1 ? 'Attempt' : 'Attempts'}
+                      </span>
+                    </div>
                     <div style={{ fontSize: '12px', color: 'var(--slate-400)', marginTop: '2px' }}>
-                      Reviewer: Sakthivel S &middot; Online Mode
+                      Primary Reviewer: Sakthivel S &middot; Commercial &amp; Prototype Mode
                     </div>
                   </div>
 
-                  {app.rounds?.r2 ? (
+                  {r2Attempts.length > 0 ? (
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--violet)' }}>
-                        {app.rounds.r2.scoreOutOf10 || 0} <span style={{ fontSize: '13px', color: 'var(--slate-400)' }}>/ 10</span>
+                        {app.rounds?.r2?.scoreOutOf10 ?? r2Attempts[r2Attempts.length - 1].scoreOutOf10} <span style={{ fontSize: '13px', color: 'var(--slate-400)' }}>/ 10</span>
                       </div>
-                      <span className={`badge ${app.rounds.r2.status === 'selected' ? 'badge-success' : app.rounds.r2.status === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>
-                        {app.rounds.r2.status ? app.rounds.r2.status.toUpperCase() : 'SCORED'}
+                      <span className={`badge ${app.rounds?.r2?.status === 'selected' ? 'badge-success' : app.rounds?.r2?.status === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>
+                        {app.rounds?.r2?.status ? app.rounds.r2.status.toUpperCase() : 'SCORED'}
                       </span>
                     </div>
                   ) : (
@@ -1111,21 +1376,69 @@ const Drawer = () => {
                   )}
                 </div>
 
-                {app.rounds?.r2 ? (
-                  <div style={{ marginTop: '12px', fontSize: '13px' }}>
-                    <div style={{ background: 'var(--slate-50)', padding: '12px 14px', borderRadius: '8px', border: '1px solid var(--slate-200)', marginBottom: '12px' }}>
-                      <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--slate-400)', fontWeight: 700, marginBottom: '2px' }}>
-                        Evaluator Remarks:
+                {r2Attempts.length > 0 ? (
+                  <div>
+                    {/* Attempts Chronological List */}
+                    <div style={{ marginBottom: '14px' }}>
+                      <div style={{ fontSize: '11.5px', textTransform: 'uppercase', color: 'var(--slate-500)', fontWeight: 700, marginBottom: '8px' }}>
+                        Attempt Breakdown ({r2Attempts.length} Attempt{r2Attempts.length > 1 ? 's' : ''}):
                       </div>
-                      <div style={{ color: 'var(--slate-700)' }}>{app.rounds.r2.remarks || 'No specific remarks entered.'}</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {r2Attempts.map((att, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--slate-200)',
+                              background: idx === r2Attempts.length - 1 ? '#f5f3ff' : 'var(--slate-50)'
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <strong style={{ color: 'var(--navy-900)', fontSize: '13px' }}>
+                                  Attempt #{att.attemptNumber || (idx + 1)}
+                                </strong>
+                                {idx === r2Attempts.length - 1 && (
+                                  <span style={{ fontSize: '10px', background: 'var(--violet)', color: '#fff', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                                    LATEST
+                                  </span>
+                                )}
+                                <span style={{ fontSize: '11.5px', color: 'var(--slate-500)' }}>
+                                  &middot; {fmtDate(att.date)} &middot; By {att.by || 'Reviewer'}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontWeight: 800, fontSize: '13.5px', color: 'var(--violet)' }}>
+                                  {att.scoreOutOf10}/10 <span style={{ fontSize: '11px', color: 'var(--slate-500)', fontWeight: 400 }}>({att.total || 0}/100)</span>
+                                </span>
+                                <span className={`badge ${att.outcome === 'selected' ? 'badge-success' : att.outcome === 'rejected' ? 'badge-danger' : 'badge-warning'}`} style={{ fontSize: '10px' }}>
+                                  {att.outcome || 'Pending'}
+                                </span>
+                              </div>
+                            </div>
+                            <div style={{ fontSize: '12.5px', color: 'var(--slate-700)', marginTop: '4px' }}>
+                              <strong>Remarks:</strong> {att.remarks || 'No detailed remarks recorded.'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => openModal('scoreSheet', { app, round: 2 })}
-                    >
-                      <Icon name="edit" size={13} /> Edit / Re-score Round 2
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => openModal('scoreSheet', { app, round: 2, mode: 'new_attempt' })}
+                      >
+                        <Icon name="plus" size={12} /> Record New Attempt #{r2Attempts.length + 1}
+                      </button>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => openModal('scoreSheet', { app, round: 2, mode: 'edit_last' })}
+                      >
+                        <Icon name="edit" size={12} /> Edit Last Attempt #{r2Attempts[r2Attempts.length - 1]?.attemptNumber || r2Attempts.length}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div style={{ color: 'var(--slate-400)', fontSize: '13px', padding: '12px 0' }}>
@@ -1576,9 +1889,9 @@ const Drawer = () => {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
                 {[
-                  { key: 'phase1', name: 'Phase 1: Initial Release (40%)', pct: 0.4 },
-                  { key: 'phase2', name: 'Phase 2: Mid-term Milestone (40%)', pct: 0.4 },
-                  { key: 'phase3', name: 'Phase 3: Final Product / Demo (20%)', pct: 0.2 }
+                  { key: 'phase1', name: 'Milestone Phase 1: Initial Release (40%)', pct: 0.4 },
+                  { key: 'phase2', name: 'Milestone Phase 2: Mid-term Milestone (40%)', pct: 0.4 },
+                  { key: 'phase3', name: 'Milestone Phase 3: Final Product / Demo (20%)', pct: 0.2 }
                 ].map(({ key, name, pct }) => {
                   const pData = (app.grant && app.grant[key]) || {};
                   const isReleased = pData.status === 'released';
@@ -1626,6 +1939,30 @@ const Drawer = () => {
                             <div>
                               <span style={{ color: 'var(--slate-400)' }}>Remarks: </span>
                               <span>{pData.remarks}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {app.milestones && app.milestones[key] && (app.milestones[key].deliverableTitle || app.milestones[key].progressDescription || app.milestones[key].proofLink) && (
+                        <div style={{ background: '#F8FAFC', padding: '10px 14px', borderRadius: '6px', fontSize: '12px', marginTop: '10px', border: '1px solid var(--slate-200)' }}>
+                          <div style={{ fontWeight: 700, color: 'var(--navy-900)', marginBottom: '4px' }}>
+                            Founder Submitted Milestone Details:
+                          </div>
+                          {app.milestones[key].deliverableTitle && (
+                            <div><strong>Deliverable:</strong> {app.milestones[key].deliverableTitle}</div>
+                          )}
+                          {app.milestones[key].progressDescription && (
+                            <div style={{ marginTop: '2px', color: 'var(--slate-700)' }}>
+                              <strong>Progress:</strong> {app.milestones[key].progressDescription}
+                            </div>
+                          )}
+                          {app.milestones[key].proofLink && (
+                            <div style={{ marginTop: '2px' }}>
+                              <strong>Proof Link: </strong>
+                              <a href={app.milestones[key].proofLink} target="_blank" rel="noreferrer" style={{ color: 'var(--cyan-700)' }}>
+                                {app.milestones[key].proofLink}
+                              </a>
                             </div>
                           )}
                         </div>

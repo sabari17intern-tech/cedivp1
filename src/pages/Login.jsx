@@ -3,14 +3,32 @@ import { useAuth } from '../context/AuthContext';
 import Icon from '../components/common/Icon';
 
 const Login = () => {
-  const { login, navigate, db, supabaseStatus } = useAuth();
+  const { login, resetPassword, navigate, db, supabaseStatus } = useAuth();
   const [activeTab, setActiveTab] = useState('student'); // 'student' | 'admin'
+  
+  // Student login states
   const [phone, setPhone] = useState('');
+  const [studentPassword, setStudentPassword] = useState('');
+  const [showStudentPassword, setShowStudentPassword] = useState(false);
+
+  // Admin login states
   const [adminUser, setAdminUser] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+
+  // Forgot password dialog
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [forgotPhone, setForgotPhone] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [forgotSuccess, setForgotSuccess] = useState('');
+  const [forgotError, setForgotError] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Handle student mobile & password sign-in
   const handleStudentSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -26,9 +44,23 @@ const Login = () => {
       return;
     }
 
+    const digitsOnly = trimmed.replace(/\D/g, '');
+    const cleanInputPhone = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
+    const isAppOrMemId = trimmed.toUpperCase().startsWith('GRT-') || trimmed.toUpperCase().startsWith('MEM-');
+
+    if (!isAppOrMemId && cleanInputPhone.length < 10) {
+      setError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (!studentPassword) {
+      setError('Please enter your password.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await login(trimmed);
+      const res = await login(trimmed, studentPassword);
       if (!res.success) {
         setError(res.error);
       }
@@ -39,6 +71,51 @@ const Login = () => {
     }
   };
 
+  // Handle reset password
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotSuccess('');
+
+    const raw = forgotPhone.replace(/\D/g, '');
+    const clean = raw.length >= 10 ? raw.slice(-10) : raw;
+    if (!clean || clean.length < 10) {
+      setForgotError('Please enter a valid 10-digit registered mobile number.');
+      return;
+    }
+    if (!newPasswordInput || newPasswordInput.length < 6) {
+      setForgotError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setForgotError('Passwords do not match. Please re-enter.');
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      const res = await resetPassword(clean, newPasswordInput);
+      if (!res.success) {
+        setForgotError(res.error || 'Failed to update password.');
+      } else {
+        setForgotSuccess('Password updated successfully! You can now sign in.');
+        setPhone(clean);
+        setStudentPassword(newPasswordInput);
+        setTimeout(() => {
+          setShowForgotPassword(false);
+          setForgotSuccess('');
+          setNewPasswordInput('');
+          setConfirmPasswordInput('');
+        }, 1200);
+      }
+    } catch (err) {
+      setForgotError('An error occurred. Please try again.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  // Handle admin sign-in
   const handleAdminSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -55,12 +132,10 @@ const Login = () => {
     }
   };
 
-  const totalApps = db?.applications?.length || 0;
-
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', background: 'var(--navy-900)', color: '#fff' }}>
+    <div className="auth-layout-wrap">
       {/* Left Branding Panel */}
-      <div style={{ flex: 1, padding: '60px 40px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: 'linear-gradient(135deg, var(--navy-900), var(--navy-700))' }}>
+      <div className="auth-branding-panel">
         <div>
           <img src="/CEDlogo.png" alt="CED Logo" style={{ height: '56px', background: '#fff', padding: '8px', borderRadius: '10px', marginBottom: '24px' }} />
           <h1 style={{ color: '#fff', fontSize: '32px', fontWeight: 800 }}>CED GRANT PROGRAMME</h1>
@@ -72,7 +147,7 @@ const Login = () => {
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginTop: '40px' }}>
+        <div className="auth-stats-grid">
           <div style={{ background: 'rgba(255,255,255,0.06)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
             <div style={{ color: 'var(--cyan-400)', fontWeight: 700, fontSize: '18px' }}>₹3,00,000</div>
             <div style={{ fontSize: '12px', color: 'var(--slate-300)', marginTop: '4px' }}>Max Grant Sanction</div>
@@ -85,10 +160,10 @@ const Login = () => {
       </div>
 
       {/* Right Login Form Panel */}
-      <div style={{ width: '480px', background: '#fff', color: 'var(--slate-900)', padding: '48px 40px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <div className="auth-form-panel">
         
-        {/* Tab Switcher */}
-        <div style={{ display: 'flex', background: 'var(--slate-100)', padding: '4px', borderRadius: '10px', marginBottom: '24px' }}>
+        {/* Role Tab Switcher: Student vs Admin */}
+        <div style={{ display: 'flex', background: 'var(--slate-100)', padding: '4px', borderRadius: '10px', marginBottom: '20px' }}>
           <button
             type="button"
             onClick={() => { setActiveTab('student'); setError(''); }}
@@ -136,28 +211,28 @@ const Login = () => {
           </div>
         )}
 
-        {/* Student Login Form: PHONE ONLY, NO PASSWORD */}
+        {/* Student Login Flow */}
         {activeTab === 'student' ? (
           <div>
-            <div style={{ marginBottom: '24px' }}>
+            <div style={{ marginBottom: '18px' }}>
               <h2 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--navy-900)', margin: 0 }}>Student Sign In</h2>
               <p style={{ color: 'var(--slate-500)', fontSize: '13.5px', marginTop: '6px' }}>
-                Sign in with your registered 10-digit mobile number
+                Access your grant application, status, and milestone disbursement
               </p>
             </div>
 
             <form noValidate onSubmit={handleStudentSubmit}>
-              <div className="form-field" style={{ marginBottom: '24px' }}>
+              <div className="form-field" style={{ marginBottom: '16px' }}>
                 <label style={{ fontWeight: 600, fontSize: '13px', color: 'var(--slate-700)', marginBottom: '8px', display: 'block' }}>
                   Mobile Number / Member ID
                 </label>
                 <input
                   type="tel"
-                  placeholder="e.g. 9443533618"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   autoFocus
                   required
+                
                   style={{
                     width: '100%',
                     padding: '13px 14px',
@@ -168,6 +243,68 @@ const Login = () => {
                     letterSpacing: '0.5px'
                   }}
                 />
+              </div>
+
+              <div className="form-field" style={{ marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <label style={{ fontWeight: 600, fontSize: '13px', color: 'var(--slate-700)', margin: 0 }}>
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotPassword(true);
+                      setForgotPhone(phone);
+                      setForgotFoundPass('');
+                      setForgotError('');
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--cyan-700)',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showStudentPassword ? 'text' : 'password'}
+                    value={studentPassword}
+                    onChange={(e) => setStudentPassword(e.target.value)}
+                    required
+                
+                    style={{
+                      width: '100%',
+                      padding: '13px 40px 13px 14px',
+                      fontSize: '15px',
+                      borderRadius: '8px',
+                      border: '1.5px solid var(--slate-300)'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowStudentPassword(!showStudentPassword)}
+                    aria-label="Toggle password visibility"
+                    style={{
+                      position: 'absolute',
+                      right: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: 'var(--slate-400)',
+                      padding: '4px'
+                    }}
+                  >
+                    <Icon name={showStudentPassword ? 'eyeOff' : 'eye'} size={18} />
+                  </button>
+                </div>
               </div>
 
               <button
@@ -186,7 +323,7 @@ const Login = () => {
             <div style={{ marginBottom: '24px' }}>
               <h2 style={{ fontSize: '24px', fontWeight: 800, color: 'var(--navy-900)', margin: 0 }}>Admin Sign In</h2>
               <p style={{ color: 'var(--slate-500)', fontSize: '13.5px', marginTop: '6px' }}>
-                Authorized CED Programme Officers & Reviewers
+                Authorized CED Programme Officers &amp; Reviewers
               </p>
             </div>
 
@@ -197,10 +334,10 @@ const Login = () => {
                 </label>
                 <input
                   type="text"
-                  placeholder="admin"
                   value={adminUser}
                   onChange={(e) => setAdminUser(e.target.value)}
                   required
+                 
                   style={{
                     width: '100%',
                     padding: '12px 14px',
@@ -215,20 +352,40 @@ const Login = () => {
                 <label style={{ fontWeight: 600, fontSize: '13px', color: 'var(--slate-700)', marginBottom: '6px', display: 'block' }}>
                   Password
                 </label>
-                <input
-                  type="password"
-                  placeholder="admin123"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '12px 14px',
-                    fontSize: '14.5px',
-                    borderRadius: '8px',
-                    border: '1.5px solid var(--slate-300)'
-                  }}
-                />
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showAdminPassword ? 'text' : 'password'}
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    required
+                    
+                    style={{
+                      width: '100%',
+                      padding: '12px 40px 12px 14px',
+                      fontSize: '14.5px',
+                      borderRadius: '8px',
+                      border: '1.5px solid var(--slate-300)'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassword(!showAdminPassword)}
+                    aria-label="Toggle password visibility"
+                    style={{
+                      position: 'absolute',
+                      right: '12px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: 'var(--slate-400)',
+                      padding: '4px'
+                    }}
+                  >
+                    <Icon name={showAdminPassword ? 'eyeOff' : 'eye'} size={18} />
+                  </button>
+                </div>
               </div>
 
               <button
@@ -240,6 +397,108 @@ const Login = () => {
                 {loading ? 'Signing In...' : 'Sign In as Admin'}
               </button>
             </form>
+          </div>
+        )}
+
+        {/* Reset Password Modal */}
+        {showForgotPassword && (
+          <div style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '20px'
+          }}>
+            <div className="card" style={{ maxWidth: '440px', width: '100%', padding: '24px', background: '#fff', borderRadius: '12px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <h3 style={{ margin: 0, fontSize: '18px', color: 'var(--navy-900)' }}>Reset Password</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotPassword(false)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--slate-400)' }}
+                >
+                  <Icon name="x" size={20} />
+                </button>
+              </div>
+
+              <p style={{ fontSize: '13px', color: 'var(--slate-600)', lineHeight: 1.5, marginBottom: '16px' }}>
+                Enter your registered 10-digit mobile number and create a new password for your account:
+              </p>
+
+              <form onSubmit={handleResetPassword}>
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--slate-700)', display: 'block', marginBottom: '6px' }}>
+                    Registered Mobile Number:
+                  </label>
+                  <input
+                    type="tel"
+                    value={forgotPhone}
+                    onChange={(e) => setForgotPhone(e.target.value)}
+                    placeholder="10-digit mobile"
+                    required
+                    style={{ width: '100%', padding: '9px 12px', fontSize: '13.5px', borderRadius: '6px', border: '1.5px solid var(--slate-300)', fontFamily: 'var(--font-mono)' }}
+                  />
+                </div>
+
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--slate-700)', display: 'block', marginBottom: '6px' }}>
+                    New Password:
+                  </label>
+                  <input
+                    type="password"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="At least 6 characters"
+                    required
+                    minLength={6}
+                    style={{ width: '100%', padding: '9px 12px', fontSize: '13.5px', borderRadius: '6px', border: '1.5px solid var(--slate-300)' }}
+                  />
+                </div>
+
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--slate-700)', display: 'block', marginBottom: '6px' }}>
+                    Confirm New Password:
+                  </label>
+                  <input
+                    type="password"
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    placeholder="Re-enter new password"
+                    required
+                    minLength={6}
+                    style={{ width: '100%', padding: '9px 12px', fontSize: '13.5px', borderRadius: '6px', border: '1.5px solid var(--slate-300)' }}
+                  />
+                </div>
+
+                {forgotError && (
+                  <div style={{ fontSize: '12.5px', color: 'var(--danger)', marginBottom: '12px' }}>
+                    {forgotError}
+                  </div>
+                )}
+
+                {forgotSuccess && (
+                  <div style={{ background: 'var(--success-bg)', border: '1px solid rgba(16, 185, 129, 0.3)', padding: '10px 12px', borderRadius: '6px', marginBottom: '12px', fontSize: '12.5px', color: 'var(--success)', fontWeight: 600 }}>
+                    {forgotSuccess}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '12px', borderTop: '1px solid var(--slate-100)' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowForgotPassword(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={forgotLoading}>
+                    {forgotLoading ? 'Updating...' : 'Set New Password'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 
@@ -256,24 +515,10 @@ const Login = () => {
         {/* Live Supabase Status Indicator */}
         <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--slate-200)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11.5px', color: 'var(--slate-500)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span
-              style={{
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                background: supabaseStatus === 'connected' ? '#22c55e' : supabaseStatus === 'connecting' ? '#eab308' : '#ef4444',
-                display: 'inline-block'
-              }}
-            />
-            <span>
-              {supabaseStatus === 'connected'
-                ? `Supabase Cloud Connected (${totalApps} Applications)`
-                : supabaseStatus === 'connecting'
-                ? 'Connecting to Supabase Cloud...'
-                : 'Offline Mode (Local Storage)'}
-            </span>
+            
+           
           </div>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--slate-400)' }}>v6.4</span>
+        
         </div>
       </div>
     </div>

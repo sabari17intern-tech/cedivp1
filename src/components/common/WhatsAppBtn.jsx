@@ -14,7 +14,7 @@ const WhatsAppBtn = () => {
     }
   }
 
-  const link = waLink('9884681132', message);
+  const link = waLink('9443533619', message);
 
   return (
     <a
@@ -22,27 +22,31 @@ const WhatsAppBtn = () => {
       target="_blank"
       rel="noopener noreferrer"
       className="whatsapp-float-btn"
+      id="cedWhatsAppSupportBtn"
+      title="Chat with CED Support on WhatsApp"
       style={{
         position: 'fixed',
-        bottom: '20px',
-        right: '20px',
+        bottom: '24px',
+        right: '24px',
         background: '#25D366',
-        color: '#fff',
-        padding: '12px 20px',
+        color: '#ffffff',
+        padding: '11px 18px',
         borderRadius: '50px',
         textDecoration: 'none',
-        display: 'flex',
+        display: 'inline-flex',
         alignItems: 'center',
         gap: '8px',
         fontWeight: 600,
-        boxShadow: '0 4px 14px rgba(0,0,0,0.2)',
-        zIndex: 9999,
+        boxShadow: '0 4px 16px rgba(37, 211, 102, 0.45), 0 2px 8px rgba(0,0,0,0.18)',
+        zIndex: 2147483647, /* Maximum 32-bit z-index: ensures WhatsApp is always on top and never hidden */
         fontSize: '13.5px',
-        transition: 'transform 0.2s ease'
+        letterSpacing: '0.2px',
+        transition: 'all 0.2s ease',
+        cursor: 'pointer'
       }}
     >
       <Icon name="whatsapp" size={20} />
-      WhatsApp Support
+      <span className="whatsapp-btn-text">WhatsApp Support</span>
     </a>
   );
 };

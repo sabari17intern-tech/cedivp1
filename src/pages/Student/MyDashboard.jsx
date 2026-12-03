@@ -1,8 +1,9 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
-import { fmtMoney, stageLabel, stagePct, fmtDate, STAGES, stageIndex, fmtRelative } from '../../services/utils';
+import { fmtMoney, stageLabel, stagePct, fmtDate, STAGES, stageIndex, fmtRelative, cleanCollegeName, isSameCollege, cleanAppId } from '../../services/utils';
 import { DOCUMENT_SPECS, getDocLink } from '../Admin/DocumentsView';
+import { getRoundAttempts } from '../../services/dbStore';
 
 const STAGE_DETAILS = [
   {
@@ -46,9 +47,9 @@ const STAGE_DETAILS = [
     actionText: 'View Round 2 Status'
   },
   {
-    key: 'grant_review',
+    key: 'edi_evaluation',
     step: 6,
-    title: 'EDII-TN & Grant Review',
+    title: 'Grant Review Committee',
     desc: 'State-level institutional review and sanction documentation clearance for Anna University incubator funding.',
     actionPage: 'myGrant',
     actionText: 'Review Status'
@@ -56,10 +57,42 @@ const STAGE_DETAILS = [
   {
     key: 'approval',
     step: 7,
-    title: 'Grant Sanction & 3-Phase Disbursement',
-    desc: 'Official Sanction Letter issued and grant release in 3 phases (Phase 1: 40%, Phase 2: 40%, Phase 3: 20%) directly to student startup bank account.',
+    title: 'Voucher 1 (Grant Sanction & Formal Approval)',
+    desc: 'Official Sanction Letter issued and grant approval for your startup by CED Anna University.',
     actionPage: 'myGrant',
-    actionText: 'View Grant & Milestones'
+    actionText: 'View Grant Sanction'
+  },
+  {
+    key: 'grant_phase1',
+    step: 8,
+    title: 'Phase 1: Prototype Foundation & Component Procurement (40%)',
+    desc: 'Architecture blueprint, Bill of Materials (BOM), sensor/component procurement receipts, and lab test baseline.',
+    actionPage: 'myGrant',
+    actionText: 'View Grant Status'
+  },
+  {
+    key: 'grant_phase2',
+    step: 9,
+    title: 'Phase 2: Functional MVP, Testing & User Validation (40%)',
+    desc: 'Working demo video, 15+ pilot user feedback forms, mentor validation sign-off, and mid-term progress report.',
+    actionPage: 'myGrant',
+    actionText: 'View Grant Status'
+  },
+  {
+    key: 'grant_phase3',
+    step: 10,
+    title: 'Phase 3: Commercial Pilot, IP Filing & Utilization Certificate (20%)',
+    desc: 'Commercial deployment roadmap, provisional IP/trademark receipt, and CA-certified Utilization Certificate (UC).',
+    actionPage: 'myGrant',
+    actionText: 'View Grant Status'
+  },
+  {
+    key: 'completed',
+    step: 11,
+    title: 'Voucher 2: Project Completion & Commercial Incubation',
+    desc: 'Successful delivery of all milestones, final tranche release, and formal graduation into Anna University startup incubator.',
+    actionPage: 'myDashboard',
+    actionText: 'View Incubation Certificate'
   }
 ];
 
@@ -88,8 +121,11 @@ const MyDashboard = () => {
   }
 
   const currentStageIdx = stageIndex(app.stage);
+  const currentStageDetail = STAGE_DETAILS.find(s => s.key === app.stage) || STAGE_DETAILS[0];
   const r1 = app.rounds && app.rounds.r1;
   const r2 = app.rounds && app.rounds.r2;
+  const r1Attempts = getRoundAttempts(r1);
+  const r2Attempts = getRoundAttempts(r2);
 
   // Filter notifications for this student
   const relevantNotifs = (db.notifications || []).filter(n => {
@@ -118,10 +154,14 @@ const MyDashboard = () => {
   if (!app.rollNumber) missingFields.push({ label: 'Roll Number', tab: 'academic' });
   if (!app.problemStatement) missingFields.push({ label: 'Problem Statement', tab: 'idea' });
   if (!app.proposedSolution) missingFields.push({ label: 'Proposed Solution', tab: 'idea' });
-  if (!app.bank || !app.bank.accountNumber) missingFields.push({ label: 'Bank Account Details', tab: 'bank' });
 
   // Missing documents
   const missingDocs = DOCUMENT_SPECS.filter(d => !getDocLink(app, d.key));
+
+  // College & same-college cohort metrics
+  const applicantCollege = app.college ? app.college.trim() : '';
+  const collegeDisplayName = cleanCollegeName(applicantCollege);
+  const sameCollegeApps = (applications || []).filter(a => isSameCollege(a.college, applicantCollege));
 
   return (
     <div>
@@ -130,7 +170,7 @@ const MyDashboard = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--cyan-700)', fontWeight: 700 }}>
-              {app.applicationId}
+              {cleanAppId(app.applicationId)}
             </span>
             <span className="badge badge-info">Batch {app.batch || '2026-27'}</span>
             <span className="badge badge-success">{stageLabel(app.stage)}</span>
@@ -221,7 +261,7 @@ const MyDashboard = () => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--cyan-300)', fontWeight: 700 }}>
-              GRANT APPLICATION: {app.applicationId}
+              GRANT APPLICATION: #{cleanAppId(app.applicationId)}
             </div>
             <h2 style={{ color: '#fff', fontSize: '24px', fontWeight: 800, marginTop: '4px', letterSpacing: '-0.3px' }}>
               {app.ideaName || 'Student Startup Idea'}
@@ -257,10 +297,241 @@ const MyDashboard = () => {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--slate-400)', marginTop: '6px' }}>
             <span>Stage 1: Registration</span>
-            <span>Stage 4: Data &amp; Docs</span>
-            <span>Stage 7: Grant Sanction</span>
+            <span>Stage 7: Voucher 1</span>
+            <span>Stage 11: Voucher 2</span>
           </div>
         </div>
+      </div>
+
+      {/* ── Grant Lifecycle: Student Current Stage Only ── */}
+      <div className="pipeline-wrap" style={{
+        background: '#fff',
+        border: '1.5px solid var(--slate-200)',
+        borderRadius: '14px',
+        padding: '22px 24px',
+        marginBottom: '22px',
+        boxShadow: 'var(--shadow-sm)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--cyan-700)', fontWeight: 800, letterSpacing: '0.5px' }}>
+                GRANT LIFECYCLE
+              </span>
+              <span className="badge badge-info" style={{ fontSize: '10.5px', fontWeight: 800 }}>
+                ● CURRENT ACTIVE STAGE
+              </span>
+            </div>
+            <h3 style={{ margin: '4px 0 0', fontSize: '18px', fontWeight: 800, color: 'var(--navy-900)' }}>
+              Stage {currentStageDetail.step}: {currentStageDetail.title}
+            </h3>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <span className="badge badge-info" style={{ fontSize: '11.5px', fontWeight: 700, padding: '4px 10px' }}>
+              Step {currentStageIdx + 1} of {STAGES.length} &middot; {stagePct(app.stage)}% Incubation Completed
+            </span>
+          </div>
+        </div>
+
+        {/* Current Stage Highlight Box */}
+        <div style={{
+          background: 'linear-gradient(135deg, #F0FDF4 0%, #ECFDF5 50%, #EFF6FF 100%)',
+          border: '1.5px solid #A7F3D0',
+          borderRadius: '12px',
+          padding: '20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px'
+        }}>
+          <div style={{ flex: 1, minWidth: '280px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+              <div style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '50%',
+                background: 'var(--navy-900)',
+                color: '#fff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 800,
+                fontSize: '16px',
+                boxShadow: '0 0 0 4px rgba(20, 155, 192, 0.25)'
+              }}>
+                {currentStageDetail.step}
+              </div>
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--slate-500)', textTransform: 'uppercase' }}>
+                  Your Active Status
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--navy-900)' }}>
+                  {stageLabel(app.stage)}
+                </div>
+              </div>
+            </div>
+
+            <p style={{ fontSize: '13.5px', color: 'var(--slate-700)', margin: '8px 0', lineHeight: 1.5 }}>
+              {currentStageDetail.desc}
+            </p>
+
+            {/* Current Stage Specific Details & Highlights */}
+            {currentStageDetail.key === 'ced_evaluation' && r1 && (
+              <div style={{ fontSize: '12.5px', marginTop: '10px', color: 'var(--cyan-800)', background: 'rgba(6, 182, 212, 0.1)', padding: '8px 12px', borderRadius: '6px', fontWeight: 600 }}>
+                Score: <strong>{r1.scoreOutOf10 || 0}/10</strong> &middot; Status: <strong>{r1.status ? r1.status.toUpperCase() : 'UNDER REVIEW'}</strong>
+                {r1.remarks && <span> &middot; Remarks: "{r1.remarks}"</span>}
+              </div>
+            )}
+
+            {currentStageDetail.key === 'ced_final' && r2 && (
+              <div style={{ fontSize: '12.5px', marginTop: '10px', color: 'var(--violet)', background: 'rgba(139, 92, 246, 0.1)', padding: '8px 12px', borderRadius: '6px', fontWeight: 600 }}>
+                Score: <strong>{r2.scoreOutOf10 || 0}/10</strong> &middot; Status: <strong>{r2.status ? r2.status.toUpperCase() : 'UNDER REVIEW'}</strong>
+                {r2.remarks && <span> &middot; Remarks: "{r2.remarks}"</span>}
+              </div>
+            )}
+
+            {currentStageDetail.key === 'approval' && app.grant?.approvedAmount > 0 && (
+              <div style={{ fontSize: '12.5px', marginTop: '10px', color: 'var(--success)', background: 'rgba(16, 185, 129, 0.1)', padding: '8px 12px', borderRadius: '6px', fontWeight: 700 }}>
+                Sanctioned Amount: <strong>{fmtMoney(app.grant.approvedAmount)}</strong> &middot; Sanction Letter: <strong>{app.grant.sanctionLetterNo || 'Issued'}</strong>
+              </div>
+            )}
+
+            {['grant_phase1', 'grant_phase2', 'grant_phase3'].includes(currentStageDetail.key) && (
+              <div style={{ fontSize: '12.5px', marginTop: '10px', color: 'var(--navy-900)', background: 'rgba(15, 23, 42, 0.05)', padding: '8px 12px', borderRadius: '6px', fontWeight: 600 }}>
+                Grant Tranche Disbursement: Track progress and tranche disbursement status in Grant Money.
+              </div>
+            )}
+          </div>
+
+          <div>
+            <button
+              className="btn btn-primary"
+              onClick={() => navigate(currentStageDetail.actionPage)}
+              style={{ padding: '10px 18px', fontWeight: 700, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+            >
+              <span>{currentStageDetail.actionText}</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Incubation Lifecycle Progress Bar */}
+        <div style={{ marginTop: '16px' }}>
+          <div className="progress-track" style={{ height: '7px', background: 'var(--slate-200)', borderRadius: '4px' }}>
+            <div className="progress-fill" style={{ width: `${stagePct(app.stage)}%`, background: 'var(--cyan-600)', borderRadius: '4px' }} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--slate-500)', marginTop: '6px' }}>
+            <span>Stage 1: Registration</span>
+            <span>Current: Stage {currentStageDetail.step} ({stageLabel(app.stage)})</span>
+            <span>Stage 11: Completion</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── College & Same-College Applicants Banner ── */}
+      <div
+        className="card"
+        style={{
+          padding: '20px 24px',
+          marginBottom: '22px',
+          background: 'linear-gradient(135deg, #F0FDF4 0%, #ECFDF5 50%, #EFF6FF 100%)',
+          border: '1.5px solid #A7F3D0',
+          borderRadius: '14px',
+          boxShadow: 'var(--shadow-sm)'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
+            <div style={{
+              width: '46px',
+              height: '46px',
+              borderRadius: '12px',
+              background: '#047857',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              boxShadow: '0 4px 12px rgba(4, 120, 87, 0.25)'
+            }}>
+              <Icon name="college" size={24} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '11px', textTransform: 'uppercase', color: '#047857', fontWeight: 800, letterSpacing: '0.5px' }}>
+                  YOUR INSTITUTION
+                </span>
+                <span className="badge badge-success" style={{ fontSize: '11.5px', fontWeight: 700 }}>
+                  {sameCollegeApps.length} Applicants in Same College
+                </span>
+              </div>
+              <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--navy-900)', marginTop: '2px', marginBottom: '4px' }}>
+                {collegeDisplayName}
+              </h3>
+              <p style={{ fontSize: '13px', color: 'var(--slate-600)', margin: 0 }}>
+                Logged-in applicant phone <strong>{app.phone}</strong> belongs to <strong>{collegeDisplayName}</strong> with <strong>{sameCollegeApps.length} applicant{sameCollegeApps.length === 1 ? '' : 's'}</strong> participating in the CED Grant.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button 
+              className="btn btn-primary btn-sm"
+              onClick={() => navigate('myCollege')}
+              style={{ background: '#047857', border: 'none', padding: '9px 16px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Icon name="college" size={15} />
+              <span>Open College Portal ({sameCollegeApps.length}) →</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Quick horizontal preview of fellow applicants from the same college */}
+        {sameCollegeApps.length > 1 && (
+          <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(16, 185, 129, 0.2)' }}>
+            <div style={{ fontSize: '12px', color: 'var(--slate-500)', fontWeight: 700, marginBottom: '8px', textTransform: 'uppercase' }}>
+              Fellow Applicants from {collegeDisplayName.split(',')[0]} (Showing top {Math.min(sameCollegeApps.length, 4)} of {sameCollegeApps.length}):
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+              {sameCollegeApps.slice(0, 4).map(item => {
+                const isCurrent = item.applicationId === app.applicationId;
+                return (
+                  <div
+                    key={item.applicationId}
+                    onClick={() => navigate('myCollege')}
+                    style={{
+                      background: isCurrent ? '#fff' : 'rgba(255,255,255,0.7)',
+                      border: isCurrent ? '1.5px solid #059669' : '1px solid var(--slate-200)',
+                      borderRadius: '8px',
+                      padding: '10px 12px',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', fontWeight: 700, color: 'var(--cyan-800)' }}>
+                        {cleanAppId(item.applicationId)}
+                      </span>
+                      {isCurrent ? (
+                        <span style={{ background: '#059669', color: '#fff', fontSize: '10px', padding: '1px 5px', borderRadius: '4px', fontWeight: 800 }}>YOU</span>
+                      ) : (
+                        <span className="badge badge-neutral" style={{ fontSize: '10px' }}>{item.status || 'Pending'}</span>
+                      )}
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--slate-900)', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.applicantName}
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--slate-500)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.ideaName || 'Startup Idea'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Missing Data / Missing Docs Warning Callout (If Any) ── */}
@@ -336,7 +607,9 @@ const MyDashboard = () => {
             <Icon name="evaluations" />
           </div>
           <div className="val">{r1 ? `${r1.scoreOutOf10 || 0}/10` : 'Pending'}</div>
-          <div className="lbl">Round 1 (Arun Kumar R)</div>
+          <div className="lbl">
+            Round 1 (Arun Kumar R){r1Attempts.length > 0 ? ` · ${r1Attempts.length} att` : ''}
+          </div>
         </div>
 
         <div className="stat-card">
@@ -344,22 +617,24 @@ const MyDashboard = () => {
             <Icon name="evaluations" />
           </div>
           <div className="val">{r2 ? `${r2.scoreOutOf10 || 0}/10` : 'Pending'}</div>
-          <div className="lbl">Round 2 (Sakthivel S)</div>
+          <div className="lbl">
+            Round 2 (Sakthivel S){r2Attempts.length > 0 ? ` · ${r2Attempts.length} att` : ''}
+          </div>
         </div>
       </div>
 
-      {/* ── 🌟 COMPLETE INCUBATION ROADMAP: All 7 Stages Explained ── */}
+      {/* ── 🌟 COMPLETE INCUBATION ROADMAP: All Stages Explained ── */}
       <div className="card" style={{ padding: '24px', marginBottom: '24px', background: '#fff' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
           <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--navy-900)', margin: 0 }}>
             Incubation &amp; Grant Stages Roadmap
           </h3>
           <span style={{ fontSize: '12px', color: 'var(--cyan-700)', fontWeight: 700 }}>
-            Current Stage: {stageLabel(app.stage)} (Stage {currentStageIdx + 1} of 7)
+            Current Stage: {stageLabel(app.stage)} (Stage {currentStageIdx + 1} of {STAGE_DETAILS.length})
           </span>
         </div>
         <p style={{ fontSize: '13px', color: 'var(--slate-500)', marginBottom: '20px' }}>
-          Track your progress through all 7 stages of the CED Anna University Grant programme.
+          Track your progress through all {STAGE_DETAILS.length} stages of the CED Anna University Grant programme.
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -372,6 +647,7 @@ const MyDashboard = () => {
             return (
               <div
                 key={stage.key}
+                id={`roadmap-stage-${stage.key}`}
                 style={{
                   padding: '16px 20px',
                   borderRadius: '10px',
@@ -472,13 +748,24 @@ const MyDashboard = () => {
                 </div>
 
                 <div style={{ alignSelf: 'center' }}>
-                  <button
-                    className={`btn btn-xs ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => navigate(stage.actionPage)}
-                    style={{ fontSize: '12px', padding: '6px 12px' }}
-                  >
-                    {stage.actionText} →
-                  </button>
+                  {isUpcoming ? (
+                    <button
+                      className="btn btn-xs btn-secondary"
+                      disabled
+                      style={{ fontSize: '11px', padding: '6px 12px', opacity: 0.5, cursor: 'not-allowed' }}
+                      title="This stage will unlock once your current stage is completed"
+                    >
+                      🔒 Upcoming
+                    </button>
+                  ) : (
+                    <button
+                      className={`btn btn-xs ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => navigate(stage.actionPage)}
+                      style={{ fontSize: '12px', padding: '6px 12px' }}
+                    >
+                      {stage.actionText} →
+                    </button>
+                  )}
                 </div>
               </div>
             );

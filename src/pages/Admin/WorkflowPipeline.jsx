@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../../components/common/Icon';
-import { STAGES, stageLabel, stagePct, fmtDate, fmtMoney, getAppYear } from '../../services/utils';
+import { STAGES, stageLabel, stagePct, fmtDate, fmtMoney, getAppYear, cleanAppId } from '../../services/utils';
 import { exportApplicationsExcel } from '../../services/excelService';
 
 const STAGE_PAGE_MAP = {
@@ -11,17 +11,17 @@ const STAGE_PAGE_MAP = {
   data_collection: { page: 'applications', label: 'Data Collection Register' },
   ced_final: { page: 'evaluations', label: 'Final Evaluation Panel' },
   edi_evaluation: { page: 'edi', label: 'Grant Review Committee (EDI)' },
-  approval: { page: 'grants', label: 'Grant Sanctions & Approval' },
-  grant_phase1: { page: 'grants', label: 'Phase 1 Tranche Disbursements' },
-  grant_phase2: { page: 'grants', label: 'Phase 2 Tranche Disbursements' },
-  grant_phase3: { page: 'grants', label: 'Phase 3 Tranche Disbursements' },
-  completed: { page: 'startups', label: 'Incubated Startups Directory' },
+  approval: { page: 'grants', label: 'Voucher 1 (Sanctions & Approval)' },
+  grant_phase1: { page: 'grants', label: 'Milestone Phase 1 Disbursements' },
+  grant_phase2: { page: 'grants', label: 'Milestone Phase 2 Disbursements' },
+  grant_phase3: { page: 'grants', label: 'Milestone Phase 3 Disbursements' },
+  completed: { page: 'startups', label: 'Voucher 2 (Completed Startups)' },
   // Compatibility aliases
   grant_review: { page: 'edi', label: 'Grant Review Committee (EDI)' },
-  grant_approval: { page: 'grants', label: 'Grant Sanctions & Approval' },
-  phase1: { page: 'grants', label: 'Phase 1 Tranche Disbursements' },
-  phase2: { page: 'grants', label: 'Phase 2 Tranche Disbursements' },
-  phase3: { page: 'grants', label: 'Phase 3 Tranche Disbursements' }
+  grant_approval: { page: 'grants', label: 'Voucher 1 (Sanctions & Approval)' },
+  phase1: { page: 'grants', label: 'Milestone Phase 1 Disbursements' },
+  phase2: { page: 'grants', label: 'Milestone Phase 2 Disbursements' },
+  phase3: { page: 'grants', label: 'Milestone Phase 3 Disbursements' }
 };
 
 const WorkflowPipeline = () => {
@@ -30,7 +30,49 @@ const WorkflowPipeline = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBatch, setSelectedBatch] = useState('all');
 
-  const applications = db.applications || [];
+  const getAppSeq = (id) => {
+    const match = String(id || '').match(/-(\d+)$/);
+    const num = match ? parseInt(match[1], 10) : 0;
+    return (!isNaN(num) && num < 5000) ? num : 0;
+  };
+
+  const getAppTime = (app) => {
+    if (app.createdAt) {
+      const t = new Date(app.createdAt).getTime();
+      if (!isNaN(t)) return t;
+    }
+    if (app.createdDate) {
+      const t = new Date(app.createdDate).getTime();
+      if (!isNaN(t)) return t;
+    }
+    if (app.lastUpdated) {
+      const t = new Date(app.lastUpdated).getTime();
+      if (!isNaN(t)) return t;
+    }
+    return 0;
+  };
+
+  const compareNewest = (a, b) => {
+    const seqB = getAppSeq(b.applicationId);
+    const seqA = getAppSeq(a.applicationId);
+    if (seqB > 0 && seqA > 0 && seqB !== seqA) {
+      return seqB - seqA;
+    }
+    const tb = getAppTime(b);
+    const ta = getAppTime(a);
+    if (tb !== ta) return tb - ta;
+    return 0;
+  };
+
+  const applications = [...(db.applications || [])].sort(compareNewest);
+
+  const usersByApp = new Map();
+  (db.users || []).forEach(u => {
+    if (u.linkedApplicationId) {
+      if (!usersByApp.has(u.linkedApplicationId)) usersByApp.set(u.linkedApplicationId, []);
+      usersByApp.get(u.linkedApplicationId).push(u);
+    }
+  });
 
   const stageCounts = STAGES.reduce((acc, s) => {
     acc[s.key] = applications.filter(a => a.stage === s.key).length;
@@ -46,21 +88,24 @@ const WorkflowPipeline = () => {
       const matchName = app.applicantName && app.applicantName.toLowerCase().includes(q);
       const matchIdea = app.ideaName && app.ideaName.toLowerCase().includes(q);
       const matchPhone = app.phone && app.phone.includes(q);
-      if (!matchId && !matchName && !matchIdea && !matchPhone) return false;
+      if (matchId || matchName || matchIdea || matchPhone) return true;
+
+      const linkedUsers = usersByApp.get(app.applicationId) || [];
+      if (linkedUsers.some(u =>
+        (u.name && u.name.toLowerCase().includes(q)) ||
+        (u.username && u.username.includes(q)) ||
+        (u.phone && u.phone.includes(q))
+      )) return true;
+
+      return false;
     }
     return true;
   });
 
   const todoItems = applications.filter(a => a.status === 'pending' || a.stage === 'registration' || a.stage === 'ced_evaluation');
 
-  // Latest registered students — sorted newest first
-  const latestRegistrations = [...applications]
-    .sort((a, b) => {
-      const da = a.createdDate ? new Date(a.createdDate) : new Date(0);
-      const db2 = b.createdDate ? new Date(b.createdDate) : new Date(0);
-      return db2 - da;
-    })
-    .slice(0, 6);
+  // Latest registered students — sorted newest first (registered by student or admin)
+  const latestRegistrations = applications.slice(0, 6);
 
   const handleStageClick = (stageKey) => {
     const isSame = selectedStage === stageKey;
@@ -100,7 +145,7 @@ const WorkflowPipeline = () => {
         <div className="pipeline-title">
           <h3>Grant Lifecycle Stages</h3>
           <div style={{ fontSize: '12px', color: 'var(--slate-500)' }}>
-            Total Applications: <strong>{applications.length}</strong> &middot; Click any stage (1&ndash;10) to view particulars
+            Total Applications: <strong>{applications.length}</strong> &middot; Click any stage (1&ndash;{STAGES.length}) to view particulars
           </div>
         </div>
         <div className="pipeline-rail">
@@ -159,12 +204,22 @@ const WorkflowPipeline = () => {
               </div>
             </div>
           </div>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => navigate('applications')}
-          >
-            View All &rarr;
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => openModal('addApp')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              title="Register a new student application"
+            >
+              <Icon name="plus" size={13} /> New Application
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('applications')}
+            >
+              View All &rarr;
+            </button>
+          </div>
         </div>
 
         {applications.length === 0 ? (
@@ -184,6 +239,7 @@ const WorkflowPipeline = () => {
                 registration: { bg: '#E8F6F9', border: 'var(--cyan-300)', dot: 'var(--cyan-600)' },
                 bootcamp:     { bg: '#FEF3E2', border: '#F5D8A0',         dot: 'var(--warning)' },
                 ced_evaluation: { bg: '#EFEBF9', border: '#D4C9F5',       dot: 'var(--violet)' },
+                approval:     { bg: '#ECFDF5', border: '#A7F3D0',         dot: 'var(--success)' },
               };
               const sc = stageColors[app.stage] || { bg: 'var(--slate-50)', border: 'var(--slate-200)', dot: 'var(--slate-400)' };
 
@@ -235,7 +291,7 @@ const WorkflowPipeline = () => {
                         {app.applicantName}
                       </div>
                       <div style={{ fontSize: '11.5px', color: 'var(--slate-400)', fontFamily: 'var(--font-mono)', marginTop: '1px' }}>
-                        {app.applicationId}
+                        {cleanAppId(app.applicationId)}
                       </div>
                     </div>
                   </div>
@@ -392,7 +448,7 @@ const WorkflowPipeline = () => {
             onChange={(e) => setSelectedBatch(e.target.value)}
           >
             <option value="all">All Batches</option>
-            {(db.meta.batches || ['2024-25', '2025-26', '2026-27']).map(b => (
+            {(db.meta?.batches || ['2024-25', '2025-26', '2026-27']).map(b => (
               <option key={b} value={b}>Batch {b}</option>
             ))}
           </select>
@@ -419,7 +475,7 @@ const WorkflowPipeline = () => {
                   const yr = getAppYear(app);
                   return (
                     <tr key={app.applicationId}>
-                      <td className="cell-id">{app.applicationId}</td>
+                      <td className="cell-id">{cleanAppId(app.applicationId)}</td>
                       <td>
                         <span className={`badge ${yr === '2026' ? 'badge-info' : yr === '2025' ? 'badge-warning' : 'badge-neutral'}`}>
                           {yr} ({app.batch || '2026-27'})
